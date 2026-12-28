@@ -15,7 +15,7 @@ public class FunctionTool {
     private Parameter parameters;
 
     @SerializedName("strict")
-    private boolean strict = false;
+    private Boolean strict = null;
 
     private FunctionTool() {
     }
@@ -36,6 +36,11 @@ public class FunctionTool {
 
     public FunctionTool setParameters(Parameter parameters) {
         this.parameters = parameters;
+        return this;
+    }
+
+    public FunctionTool setStrict(Boolean strict) {
+        this.strict = strict;
         return this;
     }
 

@@ -26,9 +26,20 @@ eclipse
 runs
 run
 src/generated/resources/.cache
-src/test
 
 # Files from Forge MDK
 forge*changelog.txt
 /src/generated/resources/.cache/
 .sisyphus
+
+# Local workspace docs, logs, and IDE/agent files
+/*.md
+!README.md
+!README*.md
+!CHANGELOG.md
+docs/
+notes/
+logs/
+hs_err_*.log
+.eclipse/
+.claude/settings.local.json

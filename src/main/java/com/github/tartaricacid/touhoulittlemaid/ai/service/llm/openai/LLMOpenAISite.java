@@ -30,18 +30,38 @@ public class LLMOpenAISite implements LLMSite, SupportModelSelect {
     protected boolean enabled;
     protected String secretKey;
     protected boolean hasThinkingField;
+    protected boolean usesReasoningObject;
+    protected boolean clientSide;
 
     public LLMOpenAISite(String id, ResourceLocation icon, String url, boolean enabled, String secretKey, boolean hasThinkingField,
-                         Map<String, String> headers, Map<String, ModelEntry> modelEntries) {
+                         boolean usesReasoningObject, boolean clientSide, Map<String, String> headers, Map<String, ModelEntry> modelEntries) {
         this.id = id;
         this.icon = icon;
         this.url = url;
         this.enabled = enabled;
         this.secretKey = secretKey;
         this.hasThinkingField = hasThinkingField;
+        this.usesReasoningObject = usesReasoningObject;
+        this.clientSide = clientSide;
         this.headers = headers;
         this.models = modelEntries.keySet().stream().collect(Collectors.toMap(Function.identity(), k -> modelEntries.get(k).name()));
         this.modelEntries = modelEntries;
+    }
+
+    public LLMOpenAISite(String id, ResourceLocation icon, String url, boolean enabled, String secretKey, boolean hasThinkingField,
+                         boolean usesReasoningObject, Map<String, String> headers, Map<String, ModelEntry> modelEntries) {
+        this(id, icon, url, enabled, secretKey, hasThinkingField, usesReasoningObject, false, headers, modelEntries);
+    }
+
+    public LLMOpenAISite(String id, ResourceLocation icon, String url, boolean enabled, String secretKey, boolean hasThinkingField,
+                         boolean usesReasoningObject, boolean clientSide, Map<String, String> headers, List<ModelEntry> modelEntries) {
+        this(id, icon, url, enabled, secretKey, hasThinkingField, usesReasoningObject, clientSide, headers,
+                modelEntries.stream().collect(Collectors.toMap(ModelEntry::name, Function.identity())));
+    }
+
+    public LLMOpenAISite(String id, ResourceLocation icon, String url, boolean enabled, String secretKey, boolean hasThinkingField,
+                         Map<String, String> headers, Map<String, ModelEntry> modelEntries) {
+        this(id, icon, url, enabled, secretKey, hasThinkingField, false, headers, modelEntries);
     }
 
     public LLMOpenAISite(String id, ResourceLocation icon, String url, boolean enabled, String secretKey, boolean hasThinkingField,
@@ -90,6 +110,29 @@ public class LLMOpenAISite implements LLMSite, SupportModelSelect {
 
     public void setHasThinkingField(boolean hasThinkingField) {
         this.hasThinkingField = hasThinkingField;
+    }
+
+    /**
+     * 该站点是否接受 OpenRouter 式的嵌套 {@code reasoning} 对象。
+     * <p>
+     * 为 true 时发送 {@code reasoning: {effort: ...}}；为 false 时发送旧的顶层
+     * {@code reasoning_effort} 字符串。两者互斥，避免同时出现导致部分网关报 400。
+     */
+    public boolean usesReasoningObject() {
+        return usesReasoningObject;
+    }
+
+    public void setUsesReasoningObject(boolean usesReasoningObject) {
+        this.usesReasoningObject = usesReasoningObject;
+    }
+
+    @Override
+    public boolean clientSide() {
+        return clientSide;
+    }
+
+    public void setClientSide(boolean clientSide) {
+        this.clientSide = clientSide;
     }
 
     @Override
@@ -185,6 +228,8 @@ public class LLMOpenAISite implements LLMSite, SupportModelSelect {
                 Codec.BOOL.fieldOf(ENABLED).forGetter(LLMOpenAISite::enabled),
                 Codec.STRING.fieldOf(SECRET_KEY).forGetter(LLMOpenAISite::secretKey),
                 Codec.BOOL.optionalFieldOf(HAS_THINKING_FIELD, false).forGetter(LLMOpenAISite::hasThinkingField),
+                Codec.BOOL.optionalFieldOf(USES_REASONING_OBJECT, false).forGetter(LLMOpenAISite::usesReasoningObject),
+                Codec.BOOL.optionalFieldOf(CLIENT_SIDE, false).forGetter(LLMOpenAISite::clientSide),
                 Codec.unboundedMap(Codec.STRING, Codec.STRING).fieldOf(HEADERS).forGetter(LLMOpenAISite::headers),
                 MODELS_CODEC.fieldOf(MODELS).forGetter(LLMOpenAISite::modelEntries)
         ).apply(instance, LLMOpenAISite::new));

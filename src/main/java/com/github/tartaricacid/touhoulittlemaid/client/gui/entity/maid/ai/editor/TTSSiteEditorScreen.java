@@ -362,6 +362,12 @@ public class TTSSiteEditorScreen extends Screen {
         if (site == null) {
             return;
         }
+        // 客户端侧站点由玩家本机合成语音，其配置属于本机，因此本地保存、不需要 OP 权限
+        if (site.clientSide()) {
+            this.parent.saveLocalTTSSite(site);
+            this.onClose();
+            return;
+        }
         PacketDistributor.sendToServer(SaveTTSSitePacket.update(site));
     }
 

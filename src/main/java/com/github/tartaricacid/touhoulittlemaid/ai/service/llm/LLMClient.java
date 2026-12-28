@@ -29,24 +29,40 @@ public interface LLMClient extends Client {
      * @param request   之前 HTTP 发送的的请求
      */
     default <T> void handleResponse(LLMCallback callback, HttpResponse<String> response,
-                                    @Nullable Throwable throwable, HttpRequest request,
+                                    @Nullable Throwable throwable, @Nullable HttpRequest request,
+                                    Consumer<T> onSuccess, Type type) {
+        if (throwable != null) {
+            callback.onFailure(request, throwable, ErrorCode.REQUEST_SENDING_ERROR);
+            return;
+        }
+        handleResponse(callback, response.statusCode(), response.body(), null, request, onSuccess, type);
+    }
+
+    /**
+     * 与上者等价，但直接接收状态码与响应体。
+     * <p>
+     * 用于响应并非由本进程的 HTTP 调用产生的场景（例如请求由玩家客户端代为执行），
+     * 使两种传输方式共用同一套解析与错误处理逻辑。
+     *
+     * @param request 无对应 HTTP 请求时可为 null
+     */
+    default <T> void handleResponse(LLMCallback callback, int statusCode, @Nullable String body,
+                                    @Nullable Throwable throwable, @Nullable HttpRequest request,
                                     Consumer<T> onSuccess, Type type) {
         if (throwable != null) {
             callback.onFailure(request, throwable, ErrorCode.REQUEST_SENDING_ERROR);
             return;
         }
         try {
-            String string = response.body();
-            int statusCode = response.statusCode();
-            if (isSuccessful(response)) {
-                T message = GSON.fromJson(string, type);
+            if (200 <= statusCode && statusCode < 300) {
+                T message = GSON.fromJson(body, type);
                 onSuccess.accept(message);
             } else {
-                String message = "HTTP Error Code: %d, Response: %s".formatted(statusCode, response.body());
+                String message = "HTTP Error Code: %d, Response: %s".formatted(statusCode, body);
                 callback.onFailure(request, new Throwable(message), ErrorCode.REQUEST_RECEIVED_ERROR);
             }
         } catch (JsonSyntaxException e) {
-            String message = "Exception %s, JSON is: %s".formatted(e.getLocalizedMessage(), response.body());
+            String message = "Exception %s, JSON is: %s".formatted(e.getLocalizedMessage(), body);
             callback.onFailure(request, new Throwable(message), ErrorCode.JSON_DECODE_ERROR);
         }
     }

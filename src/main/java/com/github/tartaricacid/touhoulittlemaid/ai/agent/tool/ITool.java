@@ -8,6 +8,7 @@ import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.request.Ch
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.serialization.Codec;
 import net.minecraft.network.chat.Component;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.Collection;
@@ -32,6 +33,20 @@ public interface ITool<T> {
         String joined = String.join(", ", values);
         String correctUsage = "%s: choose one of [%s]".formatted(parameterName, joined);
         return "Invalid parameter: %s. Correct usage: %s".formatted(reason, correctUsage);
+    }
+
+    /**
+     * 把异常渲染成可读的一行文本，用作工具结果。
+     * <p>
+     * 不能直接拼接 {@code throwable.getMessage()}：{@link java.util.concurrent.TimeoutException}
+     * 之类的异常没有 message，那样会得到 "Error: null"，把真正的失败原因完全掩盖掉。
+     */
+    static String describeError(Throwable throwable) {
+        String message = throwable.getMessage();
+        if (StringUtils.isBlank(message)) {
+            message = throwable.getClass().getSimpleName();
+        }
+        return "Error: " + message;
     }
 
     /**

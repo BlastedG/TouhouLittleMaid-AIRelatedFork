@@ -29,13 +29,21 @@ public class ChatCompletionResponse {
     @SerializedName("usage")
     private Usage usage;
 
+    /**
+     * 取首个 choice。部分网关返回 200 但缺少 choices 字段，故需要判空。
+     */
+    @Nullable
+    public Choice getFirstChoiceRef() {
+        if (this.choices == null || this.choices.length == 0) {
+            return null;
+        }
+        return this.choices[0];
+    }
+
     @Nullable
     public Message getFirstChoice() {
-        if (this.choices.length > 0) {
-            Choice choice = this.choices[0];
-            return choice.getMessage();
-        }
-        return null;
+        Choice choice = this.getFirstChoiceRef();
+        return choice == null ? null : choice.getMessage();
     }
 
     public String getId() {

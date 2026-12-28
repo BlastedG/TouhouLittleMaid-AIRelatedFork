@@ -23,6 +23,11 @@ public interface Site {
     String HEADERS = "headers";
     String MODELS = "models";
     String HAS_THINKING_FIELD = "has_thinking_field";
+    // 该站点是否接受 OpenRouter 式的嵌套 reasoning 对象（而非顶层的 reasoning_effort 字符串）
+    String USES_REASONING_OBJECT = "uses_reasoning_object";
+    // 该站点的请求是否应由玩家客户端代为执行。用于运行在玩家本机的服务（如 Player2），
+    // 这类服务的 127.0.0.1 指向玩家自己的电脑，服务端无法访问
+    String CLIENT_SIDE = "client_side";
     // 仅用于 MiniMax TTS，表示语音合成的模型，和 MODELS 里列出的模型不同，MODELS 里列出的是 voice_id，而 siteModel 是一个独立的参数
     String SITE_MODEL = "site_model";
     // 腾讯云 asr 语言类型
@@ -100,6 +105,17 @@ public interface Site {
      * 用于请求数据
      */
     Client client();
+
+    /**
+     * 该站点的请求是否需要由玩家客户端代为执行。
+     * <p>
+     * 默认 false，即由服务端直接发起请求。对于运行在玩家本机的服务（如 Player2），
+     * 其地址形如 127.0.0.1，在专用服务器上指向的是服务器自身而非玩家电脑，
+     * 因此需要标记为 true 并由发起聊天的玩家客户端完成请求。
+     */
+    default boolean clientSide() {
+        return false;
+    }
 
     /**
      * 该站点的序列化器，用于读取和写入 JSON 配置数据或者网络通信

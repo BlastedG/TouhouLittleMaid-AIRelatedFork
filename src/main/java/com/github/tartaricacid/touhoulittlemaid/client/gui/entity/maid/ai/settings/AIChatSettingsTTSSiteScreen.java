@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.settings;
 
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.site.AvailableSites;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.tts.TTSSite;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.editor.TTSSiteEditorScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.ai.TTSSiteButton;
@@ -25,6 +26,27 @@ public class AIChatSettingsTTSSiteScreen extends AIChatSettingsHubScreen {
     @Override
     protected Type getType() {
         return Type.TTS_SITE;
+    }
+
+    /**
+     * 保存一个 {@code client_side} 站点到玩家本机配置。
+     * <p>
+     * 与 LLM 站点同理：这类站点由玩家本机合成语音，配置属于本机，
+     * 因此不走服务端数据包、不需要 OP 权限。
+     * <p>
+     * 只更新单个条目，不能整体覆盖：客户端的 TTS 站点表里还含有服务端同步来的站点。
+     */
+    public void saveLocalTTSSite(TTSSite site) {
+        this.state.ttsSites.put(site.id(), site);
+        AvailableSites.TTS_SITES.put(site.id(), site);
+        AvailableSites.saveTTSSitesOnly();
+    }
+
+    /**
+     * 重新构建列表控件。用于本机改动后立即刷新显示（{@code init} 为 protected，同包外无法调用）。
+     */
+    public void refreshList() {
+        this.init();
     }
 
     @Override

@@ -3,6 +3,9 @@ package com.github.tartaricacid.touhoulittlemaid.compat.cloth;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.stt.STTApiType;
 import com.github.tartaricacid.touhoulittlemaid.client.sound.record.MicrophoneManager;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.OpenRouterWebSearchEngine;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.ReasoningEffort;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.UserInventoryContextMode;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
@@ -21,6 +24,7 @@ public class GlobalAIIntegration {
     public static void aiChat(ConfigBuilder root, ConfigEntryBuilder entryBuilder) {
         ConfigCategory aiChat = root.getOrCreateCategory(Component.translatable("config.touhou_little_maid.global_ai"));
         llmConfig(entryBuilder, aiChat);
+        selfTalkConfig(entryBuilder, aiChat);
         ttsConfig(entryBuilder, aiChat);
         sttConfig(entryBuilder, aiChat);
     }
@@ -142,6 +146,155 @@ public class GlobalAIIntegration {
                 .setSaveConsumer(s -> {
                     AIConfig.MAX_TOKENS_PER_PLAYER.set(s);
                     AIConfig.MAX_TOKENS_PER_PLAYER.save();
+                }).build());
+
+        builder.add(entryBuilder.startEnumSelector(Component.translatable("config.touhou_little_maid.global_ai.reasoning_effort"),
+                        ReasoningEffort.class, AIConfig.REASONING_EFFORT.get())
+                .setDefaultValue(ReasoningEffort.HIGH)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.reasoning_effort.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.REASONING_EFFORT.set(s);
+                    AIConfig.REASONING_EFFORT.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.global_ai.max_completion_tokens"),
+                        AIConfig.MAX_COMPLETION_TOKENS.get())
+                .setDefaultValue(0).setMin(0).setMax(Integer.MAX_VALUE)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.max_completion_tokens.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.MAX_COMPLETION_TOKENS.set(s);
+                    AIConfig.MAX_COMPLETION_TOKENS.save();
+                }).build());
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.llm_streaming_enabled"), AIConfig.LLM_STREAMING_ENABLED.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.llm_streaming_enabled.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.LLM_STREAMING_ENABLED.set(s);
+                    AIConfig.LLM_STREAMING_ENABLED.save();
+                }).build());
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.llm_show_reasoning_preview"), AIConfig.LLM_SHOW_REASONING_PREVIEW.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.llm_show_reasoning_preview.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.LLM_SHOW_REASONING_PREVIEW.set(s);
+                    AIConfig.LLM_SHOW_REASONING_PREVIEW.save();
+                }).build());
+
+        builder.add(entryBuilder.startEnumSelector(Component.translatable("config.touhou_little_maid.global_ai.openrouter_web_search_engine"),
+                        OpenRouterWebSearchEngine.class, AIConfig.OPEN_ROUTER_WEB_SEARCH_ENGINE.get())
+                .setDefaultValue(OpenRouterWebSearchEngine.AUTO)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.openrouter_web_search_engine.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.OPEN_ROUTER_WEB_SEARCH_ENGINE.set(s);
+                    AIConfig.OPEN_ROUTER_WEB_SEARCH_ENGINE.save();
+                }).build());
+
+        builder.add(entryBuilder.startEnumSelector(Component.translatable("config.touhou_little_maid.global_ai.user_inventory_context_mode"),
+                        UserInventoryContextMode.class, AIConfig.USER_INVENTORY_CONTEXT_MODE.get())
+                .setDefaultValue(UserInventoryContextMode.BASIC)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.user_inventory_context_mode.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.USER_INVENTORY_CONTEXT_MODE.set(s);
+                    AIConfig.USER_INVENTORY_CONTEXT_MODE.save();
+                }).build());
+
+        aiChat.addEntry(builder.build());
+    }
+
+    private static void selfTalkConfig(ConfigEntryBuilder entryBuilder, ConfigCategory aiChat) {
+        SubCategoryBuilder builder = entryBuilder.startSubCategory(Component.translatable("config.touhou_little_maid.global_ai.self_talk"));
+        builder.setExpanded(true);
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.self_talk_enabled"),
+                        AIConfig.SELF_TALK_ENABLED.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_enabled.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_ENABLED.set(s);
+                    AIConfig.SELF_TALK_ENABLED.save();
+                }).build());
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.self_talk_force_main_llm"),
+                        AIConfig.SELF_TALK_FORCE_MAIN_LLM.get())
+                .setDefaultValue(false)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_force_main_llm.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_FORCE_MAIN_LLM.set(s);
+                    AIConfig.SELF_TALK_FORCE_MAIN_LLM.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.global_ai.self_talk_min_interval_seconds"),
+                        AIConfig.SELF_TALK_MIN_INTERVAL_SECONDS.get())
+                .setDefaultValue(300).setMin(30).setMax(3600)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_min_interval_seconds.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_MIN_INTERVAL_SECONDS.set(s);
+                    AIConfig.SELF_TALK_MIN_INTERVAL_SECONDS.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.global_ai.self_talk_max_interval_seconds"),
+                        AIConfig.SELF_TALK_MAX_INTERVAL_SECONDS.get())
+                .setDefaultValue(600).setMin(30).setMax(7200)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_max_interval_seconds.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_MAX_INTERVAL_SECONDS.set(s);
+                    AIConfig.SELF_TALK_MAX_INTERVAL_SECONDS.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.global_ai.self_talk_reactive_cooldown_seconds"),
+                        AIConfig.SELF_TALK_REACTIVE_COOLDOWN_SECONDS.get())
+                .setDefaultValue(60).setMin(10).setMax(3600)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_reactive_cooldown_seconds.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_REACTIVE_COOLDOWN_SECONDS.set(s);
+                    AIConfig.SELF_TALK_REACTIVE_COOLDOWN_SECONDS.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntField(Component.translatable("config.touhou_little_maid.global_ai.self_talk_owner_cooldown_seconds"),
+                        AIConfig.SELF_TALK_OWNER_COOLDOWN_SECONDS.get())
+                .setDefaultValue(90).setMin(0).setMax(3600)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_owner_cooldown_seconds.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_OWNER_COOLDOWN_SECONDS.set(s);
+                    AIConfig.SELF_TALK_OWNER_COOLDOWN_SECONDS.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntSlider(Component.translatable("config.touhou_little_maid.global_ai.self_talk_max_owner_distance"),
+                        AIConfig.SELF_TALK_MAX_OWNER_DISTANCE.get(), 1, 256)
+                .setDefaultValue(25)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_max_owner_distance.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_MAX_OWNER_DISTANCE.set(s);
+                    AIConfig.SELF_TALK_MAX_OWNER_DISTANCE.save();
+                }).build());
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_enabled"),
+                        AIConfig.SELF_TALK_BANTER_ENABLED.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_enabled.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_BANTER_ENABLED.set(s);
+                    AIConfig.SELF_TALK_BANTER_ENABLED.save();
+                }).build());
+
+        builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_tools_enabled"),
+                        AIConfig.SELF_TALK_BANTER_TOOLS_ENABLED.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_tools_enabled.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_BANTER_TOOLS_ENABLED.set(s);
+                    AIConfig.SELF_TALK_BANTER_TOOLS_ENABLED.save();
+                }).build());
+
+        builder.add(entryBuilder.startIntSlider(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_chance"),
+                        AIConfig.SELF_TALK_BANTER_CHANCE.get(), 0, 100)
+                .setDefaultValue(45)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.self_talk_banter_chance.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.SELF_TALK_BANTER_CHANCE.set(s);
+                    AIConfig.SELF_TALK_BANTER_CHANCE.save();
                 }).build());
 
         aiChat.addEntry(builder.build());

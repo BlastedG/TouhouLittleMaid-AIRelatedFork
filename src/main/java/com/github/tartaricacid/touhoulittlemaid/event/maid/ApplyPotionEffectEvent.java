@@ -26,12 +26,16 @@ public final class ApplyPotionEffectEvent {
         Player player = event.getPlayer();
 
         if (player.isDiscrete() && stack.getItem() == Items.POTION) {
+            String potionName = stack.getDisplayName().getString();
             stack.getItem().finishUsingItem(stack.copy(), world, maid);
             if (!player.isCreative()) {
                 stack.shrink(1);
                 ItemHandlerHelper.giveItemToPlayer(player, new ItemStack(Items.GLASS_BOTTLE));
             }
             maid.playSound(SoundEvents.GENERIC_DRINK, 0.6f, 0.8F + world.random.nextFloat() * 0.4F);
+            if (!world.isClientSide && maid.isOwnedBy(player)) {
+                maid.getAiChatManager().getEpisodicEventManager().onOwnerCare("was given " + potionName + " by owner");
+            }
             event.setCanceled(true);
         }
 
@@ -44,6 +48,9 @@ public final class ApplyPotionEffectEvent {
             maid.playSound(SoundEvents.GENERIC_DRINK, 0.6f, 0.8F + world.random.nextFloat() * 0.4F);
             if (player instanceof ServerPlayer serverPlayer) {
                 InitTrigger.MAID_EVENT.get().trigger(serverPlayer, TriggerType.CLEAR_MAID_EFFECTS);
+            }
+            if (!world.isClientSide && maid.isOwnedBy(player)) {
+                maid.getAiChatManager().getEpisodicEventManager().onOwnerCare("was given milk by owner to cure effects");
             }
             event.setCanceled(true);
         }

@@ -20,11 +20,18 @@ public class TTSSiteButton extends Button {
     private final TTSSite site;
     private final AIChatSettingsTTSSiteScreen parent;
 
+    /**
+     * 该站点当前是否可被这名玩家编辑。客户端侧站点由玩家本机合成语音，始终可改；
+     * 服务端站点只有具备 OP 权限的玩家能改。
+     */
+    private final boolean canEdit;
+
     public TTSSiteButton(TTSSite site, AIChatSettingsTTSSiteScreen parent, int x, int y, int width) {
         super(x, y, width, 24, Component.empty(), b -> {
         }, DEFAULT_NARRATION);
         this.site = site;
         this.parent = parent;
+        this.canEdit = site.clientSide() || !parent.hasInsufficientPermissions();
 
         String nameKey = this.site.getNameKey();
         if (I18n.exists(nameKey)) {
@@ -46,20 +53,33 @@ public class TTSSiteButton extends Button {
         RenderSystem.enableBlend();
         // 站点图标（左侧）
         graphics.blit(this.site.icon(), this.getX() + 6, this.getY() + 4, 0, 0, 16, 16, 16, 16);
-        // 启用按钮（右侧）
-        graphics.blit(MISC, this.getX() + this.width - 46, this.getY() + 4, this.site.enabled() ? 16 : 0, 0, 16, 16);
-        // 编辑按钮（最右侧）
-        graphics.blit(MISC, this.getX() + this.width - 24, this.getY() + 4, 16, 16, 16, 16);
+        if (this.canEdit) {
+            // 启用按钮（右侧）
+            graphics.blit(MISC, this.getX() + this.width - 46, this.getY() + 4, this.site.enabled() ? 16 : 0, 0, 16, 16);
+            // 编辑按钮（最右侧）
+            graphics.blit(MISC, this.getX() + this.width - 24, this.getY() + 4, 16, 16, 16, 16);
+        }
         RenderSystem.disableBlend();
     }
 
     @Override
     public void onClick(double mouseX, double mouseY) {
+        // 服务端站点对无权限玩家只读：操作会被服务端静默忽略，不如直接不响应
+        if (!this.canEdit) {
+            return;
+        }
         int right = this.getX() + this.width;
 
         // 启用按钮
         if (right - 50 <= mouseX && mouseX <= right - 26) {
-            PacketDistributor.sendToServer(SaveTTSSitePacket.toggle(this.site.id(), !this.site.enabled()));
+            if (this.site.clientSide()) {
+                // 客户端侧站点由玩家本机合成语音，开关属于本机配置，直接本地保存
+                this.site.setEnabled(!this.site.enabled());
+                this.parent.saveLocalTTSSite(this.site);
+                this.parent.refreshList();
+            } else {
+                PacketDistributor.sendToServer(SaveTTSSitePacket.toggle(this.site.id(), !this.site.enabled()));
+            }
             return;
         }
 

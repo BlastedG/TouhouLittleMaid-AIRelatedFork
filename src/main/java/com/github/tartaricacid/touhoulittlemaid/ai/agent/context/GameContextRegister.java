@@ -17,10 +17,12 @@ import java.util.Map;
 public final class GameContextRegister {
     private static Map<String, IMaidContext> CONTEXTS = Maps.newLinkedHashMap();
     private static Map<String, ContextCategory> CATEGORIES = Maps.newLinkedHashMap();
+    private static List<ContextCategory> PROMPT_CATEGORIES = List.of();
+    private static List<ContextCategory> TOOL_CATEGORIES = List.of();
 
     public static void init() {
-        CONTEXTS.clear();
-        CATEGORIES.clear();
+        CONTEXTS = Maps.newLinkedHashMap();
+        CATEGORIES = Maps.newLinkedHashMap();
 
         GameContextRegister register = new GameContextRegister();
 
@@ -31,6 +33,7 @@ public final class GameContextRegister {
         EffectsMaidContexts.registerAll(register);
         PositionMaidContexts.registerAll(register);
         NearbyEntityMaidContexts.registerAll(register);
+        SurroundingsMaidContexts.registerAll(register);
 
         for (ILittleMaid littleMaid : TouhouLittleMaid.EXTENSIONS) {
             littleMaid.registerAIMaidContext(register);
@@ -38,6 +41,14 @@ public final class GameContextRegister {
 
         CONTEXTS = ImmutableMap.copyOf(CONTEXTS);
         CATEGORIES = ImmutableMap.copyOf(CATEGORIES);
+        PROMPT_CATEGORIES = CATEGORIES.values().stream()
+                .filter(ContextCategory::isPromptContext)
+                .filter(c -> !c.contextKeys().isEmpty())
+                .toList();
+        TOOL_CATEGORIES = CATEGORIES.values().stream()
+                .filter(c -> !c.isPromptContext())
+                .filter(c -> !c.contextKeys().isEmpty())
+                .toList();
     }
 
     /**
@@ -84,17 +95,11 @@ public final class GameContextRegister {
     }
 
     public static List<ContextCategory> allToolCategories() {
-        return CATEGORIES.values().stream()
-                .filter(c -> !c.isPromptContext())
-                .filter(c -> !c.contextKeys().isEmpty())
-                .toList();
+        return TOOL_CATEGORIES;
     }
 
     public static List<ContextCategory> allPromptCategories() {
-        return CATEGORIES.values().stream()
-                .filter(ContextCategory::isPromptContext)
-                .filter(c -> !c.contextKeys().isEmpty())
-                .toList();
+        return PROMPT_CATEGORIES;
     }
 
     public static List<String> getContext(String categoryId, EntityMaid maid) {
@@ -107,7 +112,11 @@ public final class GameContextRegister {
             if (context == null) {
                 return null;
             }
-            return "- %s: %s".formatted(context.label(), context.getValue(maid));
+            String value = context.getValue(maid);
+            if (StringUtils.isBlank(value)) {
+                return null;
+            }
+            return "- %s: %s".formatted(context.label(), value);
         }).filter(StringUtils::isNotBlank).toList();
     }
 

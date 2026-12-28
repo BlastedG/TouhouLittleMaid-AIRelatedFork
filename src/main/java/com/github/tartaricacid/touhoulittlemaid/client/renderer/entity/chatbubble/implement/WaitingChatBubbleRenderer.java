@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 public class WaitingChatBubbleRenderer implements IChatBubbleRenderer {
     private static final float SECONDARY_TEXT_SCALE = 0.5f;
     private static final int SECONDARY_TEXT_COLOR = 0x666666;
+    private static final int MAX_SECONDARY_DISPLAY_WIDTH = 130;
 
     private final Font font;
     private final int width;
@@ -28,15 +29,27 @@ public class WaitingChatBubbleRenderer implements IChatBubbleRenderer {
         this.font = Minecraft.getInstance().font;
         this.bg = bg;
         this.text = text;
-        this.secondaryText = secondaryText;
         this.icon = icon;
 
         int mainWidth = font.width(text);
         if (secondaryText == null) {
+            this.secondaryText = null;
             this.width = mainWidth;
             this.height = 16;
         } else {
-            int secondaryWidth = Math.round(font.width(secondaryText) * SECONDARY_TEXT_SCALE);
+            int maxDisplayWidth = Math.max(mainWidth, MAX_SECONDARY_DISPLAY_WIDTH);
+            int maxFontWidth = Math.round(maxDisplayWidth / SECONDARY_TEXT_SCALE);
+            Component clampedSecondary = secondaryText;
+            if (font.width(secondaryText) > maxFontWidth) {
+                int ellipsisWidth = font.width("…");
+                String truncated = font.plainSubstrByWidth(
+                        secondaryText.getString(),
+                        Math.max(0, maxFontWidth - ellipsisWidth)
+                );
+                clampedSecondary = Component.literal(truncated + "…").withStyle(secondaryText.getStyle());
+            }
+            this.secondaryText = clampedSecondary;
+            int secondaryWidth = Math.round(font.width(clampedSecondary) * SECONDARY_TEXT_SCALE);
             this.width = Math.max(mainWidth, secondaryWidth);
             this.height = font.lineHeight + Math.round(font.lineHeight * SECONDARY_TEXT_SCALE) + 3;
         }

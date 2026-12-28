@@ -3,15 +3,15 @@ package com.github.tartaricacid.touhoulittlemaid.ai.manager.entity;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMMessage;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.Role;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.ToolCall;
-import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
+import org.apache.commons.lang3.StringUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 public class HistoryMessagesCheck {
+    public static final String SELF_TALK_USER_BRIDGE = "[Narrator: Some time passed without dialogue, and you spoke on your own.]";
+
     /**
      * 在发送给 LLM 之前，清理消息列表中不合法的 tool 相关消息。
      * <p>
@@ -37,20 +37,61 @@ public class HistoryMessagesCheck {
             return;
         }
 
-        // 保留 SYSTEM 前缀，对话区部分丢弃开头连续的孤儿 TOOL 消息后重新拼接
-        List<LLMMessage> systemMessages = Lists.newArrayList(messages.subList(0, systemCount));
-        List<LLMMessage> conversation = messages.stream()
-                .skip(systemCount)
-                // 丢弃开头连续的 tool 消息
-                .dropWhile(msg -> Role.TOOL.equals(msg.role()))
-                .collect(Collectors.toCollection(ArrayList::new));
+        // 直接在对话区视图上原地清理，避免正常路径下的额外列表与流分配
+        List<LLMMessage> conversation = messages.subList(systemCount, messages.size());
 
-        // 清理不完整的 tool call 配对
+        // 清理孤儿 TOOL 消息及不完整的 tool call 配对
         removeUnpairedToolCalls(conversation);
+        // 补齐连续自主发言轮次间的 USER 桥接消息，保持角色交替合法
+        insertSelfTalkBridges(conversation);
+        // 合并连续的 USER 消息，确保角色严格交替
+        mergeConsecutiveUserMessages(conversation);
+    }
 
-        messages.clear();
-        messages.addAll(systemMessages);
-        messages.addAll(conversation);
+    /**
+     * 在发送给严格要求 USER/ASSISTANT 交替的接口前，为自主发言产生的连续 ASSISTANT 消息或开头的 ASSISTANT 消息插入合成 USER 桥接。
+     */
+    private static void insertSelfTalkBridges(List<LLMMessage> conversation) {
+        int i = 0;
+        while (i < conversation.size()) {
+            LLMMessage msg = conversation.get(i);
+            if (msg.role() == Role.ASSISTANT) {
+                boolean needBridge = i == 0;
+                if (!needBridge) {
+                    LLMMessage prev = conversation.get(i - 1);
+                    needBridge = prev.role() == Role.ASSISTANT
+                                 && (prev.toolCalls() == null || prev.toolCalls().isEmpty());
+                }
+                if (needBridge) {
+                    conversation.add(i, new LLMMessage(Role.USER, SELF_TALK_USER_BRIDGE, msg.gameTime()));
+                    i += 2;
+                    continue;
+                }
+            }
+            i++;
+        }
+    }
+
+    private static void mergeConsecutiveUserMessages(List<LLMMessage> conversation) {
+        int i = 0;
+        while (i + 1 < conversation.size()) {
+            LLMMessage current = conversation.get(i);
+            LLMMessage next = conversation.get(i + 1);
+            if (current.role() == Role.USER && next.role() == Role.USER) {
+                String mergedText;
+                if (StringUtils.isBlank(current.message())) {
+                    mergedText = StringUtils.defaultString(next.message());
+                } else if (StringUtils.isBlank(next.message())) {
+                    mergedText = current.message();
+                } else {
+                    mergedText = current.message() + "\n\n" + next.message();
+                }
+                conversation.set(i, new LLMMessage(Role.USER, mergedText, next.gameTime()));
+                conversation.remove(i + 1);
+                continue;
+            }
+            i++;
+        }
     }
 
     /**
@@ -64,41 +105,58 @@ public class HistoryMessagesCheck {
         int i = 0;
         while (i < conversation.size()) {
             LLMMessage msg = conversation.get(i);
+            // 任意位置的孤儿 TOOL 消息（未紧跟有效 ASSISTANT+tool_calls）都必须移除
+            if (msg.role() == Role.TOOL) {
+                conversation.remove(i);
+                continue;
+            }
             if (msg.role() != Role.ASSISTANT || msg.toolCalls() == null || msg.toolCalls().isEmpty()) {
                 i++;
                 continue;
             }
 
-            // 收集该 ASSISTANT 期望的所有 tool_call id
-            Set<String> expectedIds = msg.toolCalls().stream()
-                    .map(ToolCall::getId)
-                    .collect(Collectors.toSet());
-
-            // 收集紧随其后连续 TOOL 消息的 toolCallId
-            int toolStart = i + 1;
-            int toolEnd = toolStart;
-            Set<String> actualIds = Sets.newHashSet();
-            while (toolEnd < conversation.size() && conversation.get(toolEnd).role() == Role.TOOL) {
-                String toolCallId = conversation.get(toolEnd).toolCallId();
-                if (toolCallId != null) {
-                    actualIds.add(toolCallId);
+            List<ToolCall> toolCalls = msg.toolCalls();
+            boolean hasInvalidToolCall = false;
+            Set<String> expectedIds = Sets.newHashSetWithExpectedSize(toolCalls.size());
+            for (ToolCall tc : toolCalls) {
+                if (tc == null || StringUtils.isBlank(tc.getId())) {
+                    hasInvalidToolCall = true;
+                    continue;
                 }
-                toolEnd++;
+                expectedIds.add(tc.getId());
             }
 
-            // 如果 TOOL 结果不能完整覆盖所有 tool_call，视为不完整配对
-            if (!actualIds.containsAll(expectedIds)) {
-                // 用不带 toolCalls 的副本替换原 ASSISTANT 消息
-                conversation.set(i, new LLMMessage(msg.role(), msg.message(), msg.gameTime()));
-                // 删除其后所有孤儿 TOOL 消息
-                if (toolEnd > toolStart) {
-                    conversation.subList(toolStart, toolEnd).clear();
+            // 扫描紧随其后的连续 TOOL 消息，原地剔除未知或重复的 toolCallId
+            int toolStart = i + 1;
+            int k = toolStart;
+            Set<String> matchedIds = Sets.newHashSetWithExpectedSize(expectedIds.size());
+            while (k < conversation.size() && conversation.get(k).role() == Role.TOOL) {
+                String toolCallId = conversation.get(k).toolCallId();
+                if (!hasInvalidToolCall
+                    && StringUtils.isNotBlank(toolCallId)
+                    && expectedIds.contains(toolCallId)
+                    && matchedIds.add(toolCallId)) {
+                    k++;
+                } else {
+                    conversation.remove(k);
                 }
-                // 不递增 i，删除后当前位置可能又是新的 ASSISTANT+toolCalls
+            }
+
+            // 如果 TOOL 结果不能完整覆盖所有期望 id，则剥离 toolCalls 并丢弃对应 TOOL 块；若文本也为空则整条删除
+            if (hasInvalidToolCall || expectedIds.isEmpty() || matchedIds.size() < expectedIds.size()) {
+                if (k > toolStart) {
+                    conversation.subList(toolStart, k).clear();
+                }
+                if (StringUtils.isBlank(msg.message())) {
+                    conversation.remove(i);
+                } else {
+                    conversation.set(i, new LLMMessage(msg.role(), msg.message(), msg.gameTime()));
+                    i++;
+                }
                 continue;
             }
 
-            i++;
+            i = k;
         }
     }
 }

@@ -129,16 +129,18 @@ public interface ILittleMaid {
     /**
      * 注册女仆 AI 可用的额外上下文项。
      * <p>
-     * 这些上下文项会被 maid_context skill 按分类按需读取，再通过 tool 返回给大模型。
+     * 这些上下文项按分类注册，模型通过 query_game_context tool 按需读取。
      * 如有需要，建议扩展模组按语义将上下文注册到合适的分类中，而不是一次性暴露所有上下文。
      * <p>
      * 推荐先注册分类，再将上下文项挂到该分类下，例如：
      * <pre>{@code
-     * register.registerCategory("equipment", "Held items and backpack inventory");
-     * register.registerContext("equipment", new MyEquipmentContext());
+     * register.registerCategory("my_mod_status", "Status added by my mod", false);
+     * register.registerContext("my_mod_status", new MyStatusContext());
      * }</pre>
+     * 第三个参数为 true 时，该分类会在每次对话时注入 user 消息开头的 {@code <context>} 中，
+     * 仅适合体积可控且每轮都需要的上下文；为 false 时只能通过 query_game_context tool 按需读取。
      * 注册上下文项时必须指定一个已经存在的分类，否则会抛出异常。
-     * 没有上下文项的分类不会出现在 maid_context skill 提供给模型的可选分类列表中。
+     * 没有上下文项的分类不会出现在 query_game_context tool 提供给模型的可选分类列表中。
      *
      * @param register 注册器
      */

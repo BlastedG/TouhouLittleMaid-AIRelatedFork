@@ -4,9 +4,11 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
+import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.Constructor;
+import org.yaml.snakeyaml.representer.Representer;
 
 import javax.annotation.Nullable;
 import java.io.InputStream;
@@ -14,8 +16,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public class SkillParser {
-    private static final Yaml YAML = new Yaml(new Constructor(SkillBean.class, new LoaderOptions()));
     private static final String YAML_FRONT_MATTER = "---";
+
+    private static Yaml createYaml() {
+        LoaderOptions loaderOptions = new LoaderOptions();
+        Representer representer = new Representer(new DumperOptions());
+        representer.getPropertyUtils().setSkipMissingProperties(true);
+        return new Yaml(new Constructor(SkillBean.class, loaderOptions), representer);
+    }
 
     /**
      * 读取主文件，也就是 SKILL.md
@@ -33,21 +41,27 @@ public class SkillParser {
 
             for (String line : lines) {
                 bodyStartIndex++;
+                String trimmed = line.trim();
 
-                // 读取两个 --- 包裹起来的内容
-                if (YAML_FRONT_MATTER.equals(line.trim())) {
-                    if (!isInsideYaml) {
+                if (!isInsideYaml) {
+                    if (trimmed.isEmpty()) {
+                        continue;
+                    }
+                    if (YAML_FRONT_MATTER.equals(trimmed)) {
                         isInsideYaml = true;
                         continue;
-                    } else {
-                        break;
                     }
+                    // 首行非空内容不是 ---，说明没有有效的 YAML front matter
+                    return null;
+                }
+
+                // 读取结束分隔符 ---
+                if (YAML_FRONT_MATTER.equals(trimmed)) {
+                    break;
                 }
 
                 // 将 YAML 块内的内容拼起来
-                if (isInsideYaml) {
-                    yamlContent.append(line).append("\n");
-                }
+                yamlContent.append(line).append("\n");
             }
 
             String headerText = yamlContent.toString();
@@ -67,7 +81,7 @@ public class SkillParser {
 
             // 解析头部
             try {
-                header = YAML.load(headerText);
+                header = createYaml().load(headerText);
             } catch (Exception e) {
                 TouhouLittleMaid.LOGGER.warn("Failed to parse skill YAML front matter in file {}, skipping this skill. Error: {}", fileName, e.getMessage());
                 return null;

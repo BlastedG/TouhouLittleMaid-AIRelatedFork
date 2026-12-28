@@ -13,12 +13,16 @@ import com.github.tartaricacid.touhoulittlemaid.compat.ipn.SortButtonScreen;
 import com.github.tartaricacid.touhoulittlemaid.compat.ysm.YsmCompat;
 import com.github.tartaricacid.touhoulittlemaid.compat.ysm.event.OpenYsmMaidScreenEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidGomokuAI;
+import com.github.tartaricacid.touhoulittlemaid.data.MaidSquadAttachment;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.BondPerk;
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.FavorabilityManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.AbstractMaidContainer;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidConfigPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidTaskPackage;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SquadCommandPackage;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidSquadPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.RequestEffectPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SendEffectPackage;
 import com.github.tartaricacid.touhoulittlemaid.util.ParseI18n;
@@ -93,6 +97,8 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
     private TouhouImageButton taskSwitch;
     private MaidDownloadButton modelDownload;
     private ScheduleButton<T> scheduleButton;
+    private AbstractWidget bondButton;
+    private AbstractWidget squadPinButton;
 
     private int counterTime = 0;
 
@@ -150,6 +156,7 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
         this.addTaskControlButton();
         this.addTaskListButton();
         this.addScheduleButton();
+        this.addBondButton();
         this.addTabsButton();
         this.addSideTabsButton();
     }
@@ -260,6 +267,8 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
         renderTransTooltip(taskSwitch, graphics, x, y, "gui.touhou_little_maid.task.switch");
         renderAdditionTransTooltip(graphics, x, y);
         renderMaidInfo(graphics, x, y);
+        renderBondTooltip(graphics, x, y);
+        renderSquadPinTooltip(graphics, x, y);
         renderScheduleInfo(graphics, x, y);
         renderTaskButtonInfo(graphics, x, y);
         modelDownload.renderExtraTips(graphics);
@@ -280,6 +289,32 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
         info = new TouhouImageButton(leftPos + 8, topPos + 14, 9, 9, 72, 65, 10, BUTTON, NO_ACTION);
         this.addRenderableWidget(skin);
         this.addRenderableWidget(info);
+
+        squadPinButton = new AbstractWidget(leftPos + 18, topPos + 14, 9, 9, Component.empty()) {
+            @Override
+            protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+                boolean pinned = SyncMaidSquadPackage.isClientPinned(maid.getUUID());
+                int bg = this.isHovered() ? 0xCC3A3A4A : 0x99202028;
+                int border = pinned ? 0xFFFFCC44 : (this.isHovered() ? 0xFFAAAAAA : 0xFF666677);
+                graphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, bg);
+                graphics.renderOutline(this.getX(), this.getY(), this.width, this.height, border);
+                String star = pinned ? "★" : "☆";
+                int color = pinned ? 0xFFDD44 : 0xCCCCCC;
+                graphics.drawString(font, star, this.getX() + 1, this.getY() + 1, color, false);
+            }
+
+            @Override
+            public void onClick(double mouseX, double mouseY) {
+                PacketDistributor.sendToServer(SquadCommandPackage.withEntity(
+                        SquadCommandPackage.ACTION_TOGGLE_PIN, maid.getId()
+                ));
+            }
+
+            @Override
+            protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput narration) {
+            }
+        };
+        this.addRenderableWidget(squadPinButton);
 
         if (YsmCompat.isInstalled()) {
             this.ysmSkin = new TouhouImageButton(leftPos + 52, topPos + 14, 9, 9,
@@ -426,6 +461,75 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
         this.addRenderableWidget(scheduleButton);
     }
 
+    private void addBondButton() {
+        bondButton = new AbstractWidget(leftPos + 4, topPos + 145, 71, 11, Component.empty()) {
+            @Override
+            protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+                if (this.isHovered()) {
+                    graphics.renderOutline(this.getX(), this.getY(), this.width, this.height, 0xCCFF88BB);
+                }
+            }
+
+            @Override
+            public void onClick(double mouseX, double mouseY) {
+                getMinecraft().setScreen(new MaidBondScreen(AbstractMaidContainerGui.this, maid));
+            }
+
+            @Override
+            protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput narration) {
+            }
+        };
+        this.addRenderableWidget(bondButton);
+    }
+
+    private void renderBondTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (bondButton != null && bondButton.isHovered()) {
+            FavorabilityManager manager = maid.getFavorabilityManager();
+            List<Component> lines = Lists.newArrayList();
+            lines.add(Component.translatable("gui.touhou_little_maid.bond.tooltip.title",
+                    manager.getLevel(), maid.getFavorability()).withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable("gui.touhou_little_maid.bond.tooltip.mood",
+                    manager.getMood().displayName(), manager.getMoodValue()).withStyle(ChatFormatting.GRAY));
+            List<BondPerk> activePerks = manager.getActivePerks();
+            if (activePerks.isEmpty()) {
+                lines.add(Component.translatable("gui.touhou_little_maid.bond.tooltip.perks_count",
+                        0, manager.getUnlockedPerkSlots()).withStyle(ChatFormatting.GRAY));
+            } else {
+                MutableComponent perkNames = Component.empty();
+                for (int i = 0; i < activePerks.size(); i++) {
+                    if (i > 0) {
+                        perkNames.append(", ");
+                    }
+                    perkNames.append(activePerks.get(i).displayName());
+                }
+                lines.add(Component.translatable("gui.touhou_little_maid.bond.tooltip.perks_active",
+                        perkNames).withStyle(ChatFormatting.AQUA));
+            }
+            lines.add(Component.translatable("gui.touhou_little_maid.bond.tooltip.click").withStyle(ChatFormatting.DARK_GRAY));
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        }
+    }
+
+    private void renderSquadPinTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (squadPinButton != null && squadPinButton.isHovered()) {
+            boolean pinned = SyncMaidSquadPackage.isClientPinned(maid.getUUID());
+            int count = SyncMaidSquadPackage.getClientEntries().size();
+            List<Component> lines = Lists.newArrayList();
+            if (pinned) {
+                lines.add(Component.translatable("gui.touhou_little_maid.squad_pin.pinned", count, MaidSquadAttachment.MAX_SLOTS)
+                        .withStyle(ChatFormatting.GOLD));
+                lines.add(Component.translatable("gui.touhou_little_maid.squad_pin.click_unpin")
+                        .withStyle(ChatFormatting.GRAY));
+            } else {
+                lines.add(Component.translatable("gui.touhou_little_maid.squad_pin.unpinned", count, MaidSquadAttachment.MAX_SLOTS)
+                        .withStyle(ChatFormatting.AQUA));
+                lines.add(Component.translatable("gui.touhou_little_maid.squad_pin.click_pin")
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        }
+    }
+
     private void addTabsButton() {
         MaidTabs<T> maidTabs = new MaidTabs<>(maid.getId(), leftPos, topPos);
         MaidTabButton[] tabs = maidTabs.getTabs(this);
@@ -535,6 +639,10 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
                     .append(Component.translatable("tooltips.touhou_little_maid.info.favorability")
                             .append(": ").withStyle(ChatFormatting.AQUA))
                     .append(String.valueOf(maid.getFavorability())));
+            list.add(Component.literal(prefix).withStyle(ChatFormatting.WHITE)
+                    .append(Component.translatable("gui.touhou_little_maid.bond.info_mood")
+                            .append(": ").withStyle(ChatFormatting.AQUA))
+                    .append(maid.getFavorabilityManager().getMood().displayName()));
             list.add(Component.literal(prefix).withStyle(ChatFormatting.WHITE)
                     .append(Component.translatable("block.touhou_little_maid.gomoku")
                             .append(": ").withStyle(ChatFormatting.AQUA))

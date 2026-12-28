@@ -284,6 +284,13 @@ public class LLMSiteEditorScreen extends Screen {
         if (site == null) {
             return;
         }
+        // 已有站点的客户端侧站点由玩家本机执行请求，其地址、密钥等配置属于本机，
+        // 因此本地保存、不需要 OP 权限；新建站点仍走服务端，因为发请求前需要服务端先知道该站点存在
+        if (!this.createMode && site.clientSide()) {
+            this.parent.saveLocalLLMSite(site);
+            this.onClose();
+            return;
+        }
         SaveLLMSitePacket message = this.createMode ? SaveLLMSitePacket.create(site) : SaveLLMSitePacket.update(site);
         PacketDistributor.sendToServer(message);
     }
@@ -329,7 +336,11 @@ public class LLMSiteEditorScreen extends Screen {
             }
             models.add(new LLMOpenAISite.ModelEntry(modelName, row.reasoning()));
         }
-        return new LLMOpenAISite(siteId, site.icon(), url, site.enabled(), secretKey, site.headers(), models);
+        // 必须显式带上站点的三个能力标志，否则编辑任意字段（例如加一个模型）都会把它们重置为 false：
+        // has_thinking_field / uses_reasoning_object 会改变请求参数形态（可能导致网关 400），
+        // client_side 则会让客户端站点在编辑后错误地改走服务端请求
+        return new LLMOpenAISite(siteId, site.icon(), url, site.enabled(), secretKey,
+                site.hasThinkingField(), site.usesReasoningObject(), site.clientSide(), site.headers(), models);
     }
 
 

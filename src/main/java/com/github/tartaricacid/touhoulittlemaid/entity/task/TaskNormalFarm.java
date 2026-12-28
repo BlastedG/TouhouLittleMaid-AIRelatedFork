@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IFarmTask;
 import com.github.tartaricacid.touhoulittlemaid.api.task.ISpecialCropHandler;
 import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagItem;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.BondPerk;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.crop.SpecialCropManager;
 import com.github.tartaricacid.touhoulittlemaid.mixin.accessor.CropBlockAccessor;
@@ -69,10 +70,17 @@ public class TaskNormalFarm implements IFarmTask {
 
         // 其他情况
         if (isDestroyMode) {
+            if (maid.getFavorabilityManager().hasPerk(BondPerk.GREEN_THUMB) && maid.getRandom().nextFloat() < 0.25F) {
+                BlockEntity blockEntity = cropState.hasBlockEntity() ? maid.level.getBlockEntity(cropPos) : null;
+                maid.dropResourcesToMaidInv(cropState, maid.level, cropPos, blockEntity, maid, maid.getMainHandItem());
+            }
             maid.destroyBlock(cropPos);
         } else if (cropBlock instanceof CropBlockAccessor crop) {
             BlockEntity blockEntity = cropState.hasBlockEntity() ? maid.level.getBlockEntity(cropPos) : null;
             maid.dropResourcesToMaidInv(cropState, maid.level, cropPos, blockEntity, maid, maid.getMainHandItem());
+            if (maid.getFavorabilityManager().hasPerk(BondPerk.GREEN_THUMB) && maid.getRandom().nextFloat() < 0.25F) {
+                maid.dropResourcesToMaidInv(cropState, maid.level, cropPos, blockEntity, maid, maid.getMainHandItem());
+            }
             maid.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, cropPos, Block.getId(cropState));
             // 直接设置 Age 为 0
             if (cropState.hasProperty(crop.tlmAgeProperty())) {

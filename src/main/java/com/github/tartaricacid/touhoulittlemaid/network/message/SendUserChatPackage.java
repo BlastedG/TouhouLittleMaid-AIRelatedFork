@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.network.message;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.ChatClientInfo;
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidSelfTalkManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.FriendlyByteBuf;
@@ -50,6 +51,7 @@ public record SendUserChatPackage(int maidId, String message,
         ServerPlayer sender = (ServerPlayer) context.player();
         Entity entity = sender.level.getEntity(message.maidId);
         if (entity instanceof EntityMaid maid && maid.isOwnedBy(sender) && maid.isAlive()) {
+            MaidSelfTalkManager.setOwnerChatScreenOpen(sender.getUUID(), false);
             maid.getAiChatManager().chat(message.message, message.clientInfo, sender);
         }
     }

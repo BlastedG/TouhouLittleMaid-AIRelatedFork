@@ -27,7 +27,9 @@ public class NetworkHandler {
         registrar.playToClient(SpawnParticlePackage.TYPE, SpawnParticlePackage.STREAM_CODEC, SpawnParticlePackage::handle);
         registrar.playToClient(SyncDataPackage.TYPE, SyncDataPackage.STREAM_CODEC, SyncDataPackage::handle);
         registrar.playToServer(WirelessIOGuiPackage.TYPE, WirelessIOGuiPackage.STREAM_CODEC, WirelessIOGuiPackage::handle);
+        registrar.playToServer(WirelessIOChannelPackage.TYPE, WirelessIOChannelPackage.STREAM_CODEC, WirelessIOChannelPackage::handle);
         registrar.playToServer(WirelessIOSlotConfigPackage.TYPE, WirelessIOSlotConfigPackage.STREAM_CODEC, WirelessIOSlotConfigPackage::handle);
+        registrar.playToServer(SaveKappaCompassPackage.TYPE, SaveKappaCompassPackage.STREAM_CODEC, SaveKappaCompassPackage::handle);
         registrar.playToClient(OpenBeaconGuiPackage.TYPE, OpenBeaconGuiPackage.STREAM_CODEC, OpenBeaconGuiPackage::handle);
         registrar.playToServer(SetBeaconPotionPackage.TYPE, SetBeaconPotionPackage.STREAM_CODEC, SetBeaconPotionPackage::handle);
         registrar.playToServer(StorageAndTakePowerPackage.TYPE, StorageAndTakePowerPackage.STREAM_CODEC, StorageAndTakePowerPackage::handle);
@@ -56,6 +58,7 @@ public class NetworkHandler {
         registrar.playToClient(WChessToClientPackage.TYPE, WChessToClientPackage.STREAM_CODEC, WChessToClientPackage::handle);
         registrar.playToServer(WChessToServerPackage.TYPE, WChessToServerPackage.STREAM_CODEC, WChessToServerPackage::handle);
         registrar.playToServer(SendUserChatPackage.TYPE, SendUserChatPackage.STREAM_CODEC, SendUserChatPackage::handle);
+        registrar.playToServer(RegenerateUserChatPacket.TYPE, RegenerateUserChatPacket.STREAM_CODEC, RegenerateUserChatPacket::handle);
         registrar.playToClient(TTSAudioToClientPackage.TYPE, TTSAudioToClientPackage.STREAM_CODEC, TTSAudioToClientPackage::handle);
         // registrar.playToClient(SyncAiSettingPackage.TYPE, SyncAiSettingPackage.STREAM_CODEC, SyncAiSettingPackage::handle);
         // 仅安装 YSM 后才会发送此包
@@ -65,7 +68,7 @@ public class NetworkHandler {
         // registrar.playToClient(OpenMaidAIDataScreenPackage.TYPE, OpenMaidAIDataScreenPackage.STREAM_CODEC, OpenMaidAIDataScreenPackage::handle);
         // 仅安装 YSM 后才会发送此包
         registrar.playToClient(SyncYsmMaidDataPackage.TYPE, SyncYsmMaidDataPackage.STREAM_CODEC, SyncYsmMaidDataPackage::handle);
-        registrar.playToClient(TTSSystemAudioToClientPackage.TYPE, TTSSystemAudioToClientPackage.STREAM_CODEC, TTSSystemAudioToClientPackage::handle);
+        registrar.playToClient(TTSClientAudioToClientPackage.TYPE, TTSClientAudioToClientPackage.STREAM_CODEC, TTSClientAudioToClientPackage::handle);
         registrar.playToServer(ClearMaidAIDataPacket.TYPE, ClearMaidAIDataPacket.STREAM_CODEC, ClearMaidAIDataPacket::handle);
         registrar.playToServer(OpenMaidGuiPackage.TYPE, OpenMaidGuiPackage.STREAM_CODEC, OpenMaidGuiPackage::handle);
         registrar.playToClient(OpenPlayerInventoryPackage.TYPE, OpenPlayerInventoryPackage.STREAM_CODEC, OpenPlayerInventoryPackage::handle);
@@ -75,11 +78,20 @@ public class NetworkHandler {
         registrar.playToClient(CuriosS2CUpdatePacket.TYPE, CuriosS2CUpdatePacket.STREAM_CODEC, CuriosS2CUpdatePacket::handle);
 
         registrar.playToServer(OpenMaidAIChatPacket.TYPE, OpenMaidAIChatPacket.STREAM_CODEC, OpenMaidAIChatPacket::handle);
+        registrar.playToServer(MaidAIChatStatePacket.TYPE, MaidAIChatStatePacket.STREAM_CODEC, MaidAIChatStatePacket::handle);
+        registrar.playToServer(SaveMaidMemoriesPacket.TYPE, SaveMaidMemoriesPacket.STREAM_CODEC, SaveMaidMemoriesPacket::handle);
+        registrar.playToServer(SaveMaidBondPerksPacket.TYPE, SaveMaidBondPerksPacket.STREAM_CODEC, SaveMaidBondPerksPacket::handle);
+        registrar.playToClient(SyncMaidSquadPackage.TYPE, SyncMaidSquadPackage.STREAM_CODEC, SyncMaidSquadPackage::handle);
+        registrar.playToServer(SquadCommandPackage.TYPE, SquadCommandPackage.STREAM_CODEC, SquadCommandPackage::handle);
         registrar.playToClient(SyncMaidAIDataPacket.TYPE, SyncMaidAIDataPacket.STREAM_CODEC, SyncMaidAIDataPacket::handle);
         registrar.playToServer(OpenAIConfigPacket.TYPE, OpenAIConfigPacket.STREAM_CODEC, OpenAIConfigPacket::handle);
         registrar.playToClient(SyncAISitesPacket.TYPE, SyncAISitesPacket.STREAM_CODEC, SyncAISitesPacket::handle);
         registrar.playToServer(SaveLLMSitePacket.TYPE, SaveLLMSitePacket.STREAM_CODEC, SaveLLMSitePacket::handle);
         registrar.playToServer(SaveTTSSitePacket.TYPE, SaveTTSSitePacket.STREAM_CODEC, SaveTTSSitePacket::handle);
+        // 由玩家客户端代为执行的 LLM 请求（例如运行在玩家本机的 Player2）
+        registrar.playToClient(ClientLLMRequestPacket.TYPE, ClientLLMRequestPacket.STREAM_CODEC, ClientLLMRequestPacket::handle);
+        registrar.playToServer(ClientLLMResponsePacket.TYPE, ClientLLMResponsePacket.STREAM_CODEC, ClientLLMResponsePacket::handle);
+        registrar.playToServer(ClientLLMProgressPacket.TYPE, ClientLLMProgressPacket.STREAM_CODEC, ClientLLMProgressPacket::handle);
     }
 
     public static void sendToClientPlayer(CustomPacketPayload payload, ServerPlayer player) {

@@ -37,6 +37,9 @@ public class MaidProvider implements IProbeInfoEntityProvider {
 
                 MutableComponent nextFavorabilityPointTitle = Component.translatable("top.touhou_little_maid.entity_maid.nex_favorability_point", maid.getFavorabilityManager().nextLevelPoint());
                 probeInfo.horizontal(probeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER)).text(nextFavorabilityPointTitle);
+
+                MutableComponent moodTitle = Component.translatable("top.touhou_little_maid.entity_maid.mood", maid.getFavorabilityManager().getMood().displayName());
+                probeInfo.horizontal(probeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER)).text(moodTitle);
             }
             if (maid.getIsInvulnerable()) {
                 MutableComponent text = Component.translatable("top.touhou_little_maid.entity_maid.invulnerable").withStyle(ChatFormatting.DARK_PURPLE);

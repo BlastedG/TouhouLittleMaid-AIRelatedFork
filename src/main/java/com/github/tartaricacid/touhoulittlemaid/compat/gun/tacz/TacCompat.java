@@ -63,6 +63,14 @@ public class TacCompat {
         return null;
     }
 
+    @Nullable
+    public static String getGunType(ItemStack stack) {
+        if (INSTALLED) {
+            return TacInnerCompat.getGunType(stack);
+        }
+        return null;
+    }
+
     public static boolean canSee(EntityMaid maid, LivingEntity target) {
         if (INSTALLED) {
             return TacInnerCompat.canSee(maid, target);

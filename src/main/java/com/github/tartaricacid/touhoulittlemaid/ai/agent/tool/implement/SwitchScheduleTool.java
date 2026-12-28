@@ -13,22 +13,15 @@ import net.minecraft.network.chat.Component;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 public class SwitchScheduleTool implements ITool<String> {
     public static final String TOOL_ID = "switch_schedule";
 
-    private static final String TOOL_DESC = """
-            Use this when user wants to change the schedule.
-            Before using this tool, Should first obtain the context of game time and self schedule.
-            """.trim();
+    private static final String TOOL_DESC = "Change work/rest schedule.";
 
     private static final String SCHEDULE_PARAM_ID = "schedule";
-    private static final String SCHEDULE_PARAM_DESC = """
-            - DAY: 06:00 ~ 18:00 Work, 18:00 ~ 22:00 Leisure, 22:00 ~ 06:00 Rest
-            - NIGHT: 18:00 ~ 06:00 Work, 06:00 ~ 14:00 Rest, 14:00 ~ 18:00 Leisure
-            - ALL: 00:00 ~ 24:00 Work
-            Choose one of the enum values exposed in this schema.
-            """.trim();
+    private static final String SCHEDULE_PARAM_DESC = "DAY: 06-18 work, 18-22 leisure, 22-06 rest; NIGHT: 18-06 work, 06-14 rest, 14-18 leisure; ALL: 00-24 work.";
 
 
     private static final Codec<String> CODEC = Codec.STRING.fieldOf(SCHEDULE_PARAM_ID).codec();
@@ -61,8 +54,8 @@ public class SwitchScheduleTool implements ITool<String> {
     public LLMCallback onCall(String toolId, String result, LLMCallback callback) {
         MaidSchedule target;
         try {
-            target = MaidSchedule.valueOf(result.toUpperCase());
-        } catch (IllegalArgumentException e) {
+            target = MaidSchedule.valueOf(result.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException | NullPointerException e) {
             List<String> values = Arrays.stream(MaidSchedule.values()).map(Enum::name).toList();
             String text = "Unknown schedule '%s'".formatted(result);
             return callback.addToolResult(ITool.invalidParam(SCHEDULE_PARAM_ID, values, text), toolId);
@@ -80,7 +73,12 @@ public class SwitchScheduleTool implements ITool<String> {
 
     @Override
     public Component invocationSummaryComponent(String result) {
-        MaidSchedule target = MaidSchedule.valueOf(result.toUpperCase());
+        MaidSchedule target;
+        try {
+            target = MaidSchedule.valueOf(result.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return Component.empty();
+        }
         switch (target) {
             case DAY -> {
                 return Component.translatable("ai.touhou_little_maid.chat.tool_call.switch_schedule.day")

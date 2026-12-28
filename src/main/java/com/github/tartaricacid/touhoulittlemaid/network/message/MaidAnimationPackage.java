@@ -25,6 +25,16 @@ public record MaidAnimationPackage(int maidId, int animationId) implements Custo
     public static final int SWF_RELOAD = 3;
     public static final int SWF_FIRE = 4;
 
+    public static final int EMOTE_HAPPY = 10;
+    public static final int EMOTE_LOVE = 11;
+    public static final int EMOTE_CHEERFUL = 12;
+    public static final int EMOTE_ANGRY = 13;
+    public static final int EMOTE_NERVOUS = 14;
+    public static final int EMOTE_AMAZED = 15;
+    public static final int EMOTE_SIGH = 16;
+    public static final int EMOTE_WAVE = 17;
+    public static final int EMOTE_HOP = 18;
+
     public static final CustomPacketPayload.Type<MaidAnimationPackage> TYPE = new CustomPacketPayload.Type<>(getResourceLocation("maid_animation"));
     public static final StreamCodec<RegistryFriendlyByteBuf, MaidAnimationPackage> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, MaidAnimationPackage::maidId,
@@ -44,6 +54,16 @@ public record MaidAnimationPackage(int maidId, int animationId) implements Custo
         maid.animationRecordTime = System.currentTimeMillis();
         // 返回消息
         return new MaidAnimationPackage(maid.getId(), PICK_UP_SNOWBALL);
+    }
+
+    public static MaidAnimationPackage emote(EntityMaid maid, int emoteAnimationId) {
+        maid.animationId = emoteAnimationId;
+        maid.animationRecordTime = System.currentTimeMillis();
+        return new MaidAnimationPackage(maid.getId(), emoteAnimationId);
+    }
+
+    public static boolean isEmoteAnimation(int animationId) {
+        return animationId >= EMOTE_HAPPY && animationId <= EMOTE_HOP;
     }
 
     public static void handle(MaidAnimationPackage message, IPayloadContext context) {

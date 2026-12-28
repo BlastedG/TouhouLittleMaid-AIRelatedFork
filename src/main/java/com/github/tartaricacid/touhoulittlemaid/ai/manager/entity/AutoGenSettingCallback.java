@@ -16,11 +16,14 @@ import net.minecraft.world.entity.player.Player;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData.DEFAULT_PRIORITY;
 import static com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData.TYPE_2;
 
 public class AutoGenSettingCallback extends LLMCallback {
+    private static final Pattern NEWLINE_RUN_PATTERN = Pattern.compile("\\n+");
+
     public AutoGenSettingCallback(MaidAIChatManager chatManager, List<LLMMessage> messages) {
         super(chatManager, messages, true);
         this.needAddTools = false;
@@ -37,13 +40,16 @@ public class AutoGenSettingCallback extends LLMCallback {
             onFailure(null, new Throwable("Error in Response Chat: %s".formatted(responseChat)), ErrorCode.CHAT_TEXT_IS_EMPTY);
             return;
         }
-        chatManager.customSetting = result.replaceAll("\n+", "\n\n");
+        chatManager.customSetting = NEWLINE_RUN_PATTERN.matcher(result).replaceAll("\n\n");
 
         // 有可能人设提示词会超过 4096 字符长度，故额外检查并适当截断
         // 留部分冗余，故意设置为 4000 而非 4096
         if (chatManager.customSetting.length() > 4000) {
             chatManager.customSetting = chatManager.customSetting.substring(0, 4000);
         }
+
+        this.markFinished();
+        this.chatManager.endChat();
 
         LivingEntity owner = maid.getOwner();
         if (owner instanceof Player player) {

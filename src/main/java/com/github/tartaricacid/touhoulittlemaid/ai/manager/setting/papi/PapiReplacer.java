@@ -1,14 +1,18 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.manager.setting.papi;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.skill.SkillLoader;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.tts.TTSSite;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.Maps;
+import net.minecraft.SharedConstants;
 import net.minecraft.Util;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.core.lookup.StrSubstitutor;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.github.tartaricacid.touhoulittlemaid.ai.manager.setting.papi.StringConstant.*;
 
@@ -20,6 +24,8 @@ import static com.github.tartaricacid.touhoulittlemaid.ai.manager.setting.papi.S
  * 女仆实时上下文的注册与取值由 context skill 系统负责
  */
 public class PapiReplacer {
+    private static final Map<String, String> LANGUAGE_DISPLAY_CACHE = new ConcurrentHashMap<>();
+
     private PapiReplacer() {
     }
 
@@ -27,22 +33,37 @@ public class PapiReplacer {
      * 基础设定提示词的关键字替换
      */
     public static String replaceSetting(String input, EntityMaid maid, String language) {
+        String ttsLanguage = maid.getAiChatManager().getTTSLanguage();
+        boolean ttsEnabled = isTtsEnabled(maid);
+        return replaceSetting(
+                input,
+                getOwnerName(maid),
+                language,
+                ttsLanguage,
+                SkillLoader.getSkillSummary(),
+                SharedConstants.getCurrentVersion().getName(),
+                ttsEnabled
+        );
+    }
+
+    static String replaceSetting(String input, String ownerName, String chatLanguage, String ttsLanguage,
+                                 String availableSkills, String gameVersion, boolean ttsEnabled) {
         Map<String, String> valueMap = Util.make(Maps.newHashMap(), map -> {
             map.put("main_setting", input);
-            map.put("owner_name", getOwnerName(maid));
-            map.put("chat_language", getChatLanguage(language));
-            map.put("tts_language", getTtsLanguage(maid));
-            map.put("available_skills", SkillLoader.getSkillSummary());
+            map.put("owner_name", ownerName);
+            map.put("chat_language", getChatLanguage(chatLanguage));
+            map.put("tts_language", language(ttsLanguage));
+            map.put("available_skills", availableSkills);
+            map.put("game_version", gameVersion);
         });
 
-        String base = new StrSubstitutor(valueMap).replace(FULL_SETTING);
-        if (language.equals(maid.getAiChatManager().getTTSLanguage())) {
-            base += new StrSubstitutor(valueMap).replace(OUTPUT_FORMAT_REQUIREMENTS_SAME_LANGUAGES);
-        } else {
-            base += new StrSubstitutor(valueMap).replace(OUTPUT_FORMAT_REQUIREMENTS_DIFFERENT_LANGUAGES);
+        StrSubstitutor substitutor = new StrSubstitutor(valueMap);
+        String base = substitutor.replace(FULL_SETTING);
+        boolean sameLanguage = normalizeLanguageTag(chatLanguage).equals(normalizeLanguageTag(ttsLanguage));
+        if (!ttsEnabled || sameLanguage) {
+            return base + substitutor.replace(OUTPUT_FORMAT_REQUIREMENTS_SAME_LANGUAGES);
         }
-
-        return base;
+        return base + substitutor.replace(OUTPUT_FORMAT_REQUIREMENTS_DIFFERENT_LANGUAGES);
     }
 
     public static String getChatLanguage(String languageTag) {
@@ -61,16 +82,43 @@ public class PapiReplacer {
         return ownerName;
     }
 
+    private static boolean isTtsEnabled(EntityMaid maid) {
+        boolean configEnabled = true;
+        if (AIConfig.TTS_ENABLED != null) {
+            try {
+                configEnabled = AIConfig.TTS_ENABLED.get();
+            } catch (IllegalStateException ignored) {
+                // Config not loaded yet; default to enabled
+            }
+        }
+        if (!configEnabled) {
+            return false;
+        }
+        TTSSite site = maid.getAiChatManager().getTTSSite();
+        return site != null && site.enabled();
+    }
+
+    static String normalizeLanguageTag(String languageTag) {
+        if (StringUtils.isBlank(languageTag)) {
+            return StringUtils.EMPTY;
+        }
+        return languageTag.trim().replace('-', '_').toLowerCase(Locale.ENGLISH);
+    }
+
     /**
      * 不能调用 LanguageManager，那个是客户端方法
      */
     private static String language(String languageTag) {
-        String[] parts = languageTag.split("_");
-        if (parts.length == 2) {
-            languageTag = parts[0] + "-" + parts[1].toUpperCase(Locale.ENGLISH);
-        }
-        Locale locale = Locale.forLanguageTag(languageTag);
-        return LANGUAGE_FORMAT.formatted(locale.getDisplayLanguage(), locale.getDisplayCountry());
+        String safeTag = StringUtils.defaultString(languageTag);
+        return LANGUAGE_DISPLAY_CACHE.computeIfAbsent(safeTag, tag -> {
+            String normalized = tag;
+            String[] parts = normalized.split("_");
+            if (parts.length == 2) {
+                normalized = parts[0] + "-" + parts[1].toUpperCase(Locale.ENGLISH);
+            }
+            Locale locale = Locale.forLanguageTag(normalized);
+            return LANGUAGE_FORMAT.formatted(locale.getDisplayLanguage(), locale.getDisplayCountry());
+        });
     }
 
 }

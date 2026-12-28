@@ -30,26 +30,21 @@ public class SkillsDataReloadListener implements ResourceManagerReloadListener {
         Map<String, Resource> skills = Maps.newLinkedHashMap();
         Map<String, Map<String, Resource>> references = Maps.newLinkedHashMap();
 
-        resourceManager.listResources(SKILLS_PATH, loc -> {
-            // 必须是 touhou_little_maid/skills 下的 md 文件
-            if (loc.getNamespace().equals(TouhouLittleMaid.MOD_ID)) {
-                return loc.getPath().endsWith(".md");
-            }
-            return false;
-        }).forEach((location, resource) -> {
+        resourceManager.listResources(SKILLS_PATH, loc -> loc.getPath().endsWith(".md")).forEach((location, resource) -> {
             String path = location.getPath();
+            String namespace = location.getNamespace();
 
             // 提取 skill.md
             Matcher skillMatcher = SKILL_FILE_REG.matcher(path);
             if (skillMatcher.find()) {
-                skills.put(skillMatcher.group(1), resource);
+                skills.put(namespace + ":" + skillMatcher.group(1), resource);
                 return;
             }
 
             // 提取 references 下的 md 文件
             Matcher referencesMatcher = REFERENCES_FILE_REG.matcher(path);
             if (referencesMatcher.find()) {
-                String key = referencesMatcher.group(1);
+                String key = namespace + ":" + referencesMatcher.group(1);
                 String name = referencesMatcher.group(2);
                 references.computeIfAbsent(key, k -> Maps.newLinkedHashMap()).put(name, resource);
             }

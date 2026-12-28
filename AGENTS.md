@@ -2,10 +2,10 @@
 
 ## Language policy
 
-- 默认使用简体中文回答。
-- 除非我明确要求英文，否则不要切换英文叙述。
-- 代码、命令、报错、API 名称保持原文，不要强行翻译。
-- 提问澄清时也使用中文。
+- Respond in English by default.
+- Do not switch to another language unless explicitly requested.
+- Keep code, commands, error messages, and API names in their original form without translating them.
+- Ask clarifying questions in English.
 
 Repository-specific guidance for coding agents working in `TouhouLittleMaid-1.21`.
 All items below were verified against the current repository contents.

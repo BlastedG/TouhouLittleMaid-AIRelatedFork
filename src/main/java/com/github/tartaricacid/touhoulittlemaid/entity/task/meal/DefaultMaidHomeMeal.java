@@ -46,8 +46,8 @@ public class DefaultMaidHomeMeal implements IMaidMeal {
             if (0 < tailPoint && maid.getRandom().nextInt(MAX_PROBABILITY) < tailPoint) {
                 point = point + 1;
             }
-            maid.getFavorabilityManager().apply(Type.HOME_MEAL, point);
-            if (point > 0) {
+            int awarded = maid.getFavorabilityManager().applyMealWithVariety(Type.HOME_MEAL, point, stack);
+            if (awarded > 0) {
                 NetworkHandler.sendToNearby(maid, new SpawnParticlePackage(maid.getId(), SpawnParticlePackage.Type.HEART, stack.getUseDuration(maid)));
             }
         }

@@ -58,6 +58,7 @@ public class MaidBedTask extends MaidCheckRateTask {
             BlockState blockState = worldIn.getBlockState(pos);
             if (blockState.is(InitBlocks.MAID_BED.get()) && blockState.getValue(BlockMaidBed.PART) == BedPart.HEAD && !blockState.getValue(BedBlock.OCCUPIED)) {
                 maid.startSleeping(pos);
+                maid.getAiChatManager().getEpisodicEventManager().onSleep();
                 maid.setPos(pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5);
             }
         });

@@ -32,6 +32,14 @@ public final class TTSSystemSite implements TTSSite {
         return new TTSSystemClient();
     }
 
+    /**
+     * 系统语音（OS 级 TTS）只能运行在玩家本机，因此固定为客户端侧
+     */
+    @Override
+    public boolean clientSide() {
+        return true;
+    }
+
     @Override
     public TTSSiteFormLayout formLayout() {
         return new TTSSystemFormLayout(this);

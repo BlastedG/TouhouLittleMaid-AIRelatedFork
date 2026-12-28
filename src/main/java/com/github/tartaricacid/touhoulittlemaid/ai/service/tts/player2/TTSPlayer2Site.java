@@ -22,15 +22,31 @@ public class TTSPlayer2Site implements TTSSite, SupportModelSelect {
     private final Map<String, String> models;
     private final Map<String, String> headers;
     private boolean enabled;
+    /**
+     * Player2 是运行在玩家本机的桌面应用，其 {@code 127.0.0.1} 在专用服务器上指向服务器自身，
+     * 因此语音合成必须由播放者所在的客户端完成。
+     */
+    private final boolean clientSide;
 
     public TTSPlayer2Site(String id, ResourceLocation icon, String url, boolean enabled,
+                          Map<String, String> models, Map<String, String> headers) {
+        this(id, icon, url, enabled, true, models, headers);
+    }
+
+    public TTSPlayer2Site(String id, ResourceLocation icon, String url, boolean enabled, boolean clientSide,
                           Map<String, String> models, Map<String, String> headers) {
         this.id = id;
         this.icon = icon;
         this.url = url;
         this.enabled = enabled;
+        this.clientSide = clientSide;
         this.models = models;
         this.headers = headers;
+    }
+
+    @Override
+    public boolean clientSide() {
+        return this.clientSide;
     }
 
     @Override
@@ -89,6 +105,7 @@ public class TTSPlayer2Site implements TTSSite, SupportModelSelect {
                 ResourceLocation.CODEC.fieldOf(ICON).forGetter(TTSPlayer2Site::icon),
                 Codec.STRING.fieldOf(URL).forGetter(TTSPlayer2Site::url),
                 Codec.BOOL.fieldOf(ENABLED).forGetter(TTSPlayer2Site::enabled),
+                Codec.BOOL.optionalFieldOf(CLIENT_SIDE, true).forGetter(TTSPlayer2Site::clientSide),
                 Codec.unboundedMap(Codec.STRING, Codec.STRING).fieldOf(MODELS).forGetter(TTSPlayer2Site::models),
                 Codec.unboundedMap(Codec.STRING, Codec.STRING).fieldOf(HEADERS).forGetter(TTSPlayer2Site::headers)
         ).apply(instance, TTSPlayer2Site::new));

@@ -27,10 +27,7 @@ public class QueryGameContextTool implements ITool<String> {
 
     @Override
     public String summary(EntityMaid maid) {
-        return """
-                Use this when you need authoritative live game context before another tool call or before answering a state-dependent question.
-                Load exactly one context category by category_id, such as nearby entities, equipment, etc.
-                """.trim();
+        return "Query one live game context category by `category_id` (e.g. inventory, position, effects).";
     }
 
     @Override
@@ -77,9 +74,8 @@ public class QueryGameContextTool implements ITool<String> {
     }
 
     private static String buildDescription(List<ContextCategory> categories) {
-        String categoryList = categories.stream()
-                .map(category -> "- %s: %s".formatted(category.id(), category.summary()))
-                .collect(Collectors.joining("\n"));
-        return "Available categories: \n%s".formatted(categoryList);
+        return categories.stream()
+                .map(category -> "%s: %s".formatted(category.id(), category.summary()))
+                .collect(Collectors.joining("; "));
     }
 }

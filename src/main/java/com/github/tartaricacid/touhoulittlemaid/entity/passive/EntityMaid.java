@@ -213,6 +213,8 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     private static final EntityDataAccessor<Boolean> DATA_INVULNERABLE = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> DATA_HUNGER = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_FAVORABILITY = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_MOOD = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<String> DATA_BOND_PERKS = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Integer> DATA_EXPERIENCE = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> DATA_STRUCK_BY_LIGHTNING = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_IS_CHARGING_CROSSBOW = SynchedEntityData.defineId(EntityMaid.class, EntityDataSerializers.BOOLEAN);
@@ -413,6 +415,8 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         builder.define(DATA_INVULNERABLE, false);
         builder.define(DATA_HUNGER, 0);
         builder.define(DATA_FAVORABILITY, 0);
+        builder.define(DATA_MOOD, 55);
+        builder.define(DATA_BOND_PERKS, StringUtils.EMPTY);
         builder.define(DATA_EXPERIENCE, 0);
         builder.define(DATA_STRUCK_BY_LIGHTNING, false);
         builder.define(DATA_IS_CHARGING_CROSSBOW, false);
@@ -578,6 +582,10 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         this.onMaidSleep();
         this.syncData();
         this.gameRecordManager.tick();
+        if (!this.level.isClientSide) {
+            this.aiChatManager.tickPendingDelivery();
+            this.aiChatManager.getSelfTalkManager().tick();
+        }
     }
 
     @Override
@@ -755,6 +763,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
             return event.isCanPickup();
         }
         if (!level.isClientSide && entityItem.isAlive() && !entityItem.hasPickUpDelay()) {
+            if (entityItem.getOwner() == this && entityItem.getAge() < 200) {
+                return false;
+            }
             // 获取实体的物品堆
             ItemStack itemstack = entityItem.getItem();
             // 检查物品是否合法
@@ -1068,6 +1079,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
     @Override
     public void onAddedToLevel() {
         super.onAddedToLevel();
+        if (!this.level.isClientSide) {
+            this.aiChatManager.getEpisodicEventManager().checkDimensionChange();
+        }
         if (this.getOwnerUUID() != null) {
             MaidWorldData data = MaidWorldData.get(this.level);
             if (data != null) {
@@ -1654,6 +1668,9 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
         ItemStack foodAfterEat = super.eat(level, food, pFoodProperties);
         Optional<ItemStack> converts = pFoodProperties.usingConvertsTo();
         NeoForge.EVENT_BUS.post(new MaidAfterEatEvent(this, foodAfterEat.isEmpty() && converts.isPresent() ? copy : foodAfterEat));
+        if (!level.isClientSide) {
+            this.aiChatManager.getEpisodicEventManager().onEat(copy);
+        }
         return foodAfterEat;
     }
 
@@ -2174,6 +2191,22 @@ public class EntityMaid extends TamableAnimal implements CrossbowAttackMob, IMai
 
     public void setFavorability(int favorability) {
         this.entityData.set(DATA_FAVORABILITY, favorability);
+    }
+
+    public int getBondMood() {
+        return this.entityData.get(DATA_MOOD);
+    }
+
+    public void setBondMood(int mood) {
+        this.entityData.set(DATA_MOOD, Mth.clamp(mood, 0, 100));
+    }
+
+    public String getBondPerksRaw() {
+        return this.entityData.get(DATA_BOND_PERKS);
+    }
+
+    public void setBondPerksRaw(String perksRaw) {
+        this.entityData.set(DATA_BOND_PERKS, perksRaw == null ? StringUtils.EMPTY : perksRaw);
     }
 
     @Override

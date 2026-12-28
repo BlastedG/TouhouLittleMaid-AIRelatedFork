@@ -39,6 +39,16 @@ public abstract class AIChatSettingsHubScreen extends Screen {
 
     protected final @Nullable Screen parent;
     protected final boolean insufficientPermissions;
+
+    /**
+     * 当前玩家是否缺少服务端站点编辑权限。
+     * <p>
+     * 注意这不代表站点界面完全不可用：客户端侧站点由玩家本机执行请求，
+     * 其开关与配置始终可以由玩家自行修改。
+     */
+    public boolean hasInsufficientPermissions() {
+        return this.insufficientPermissions;
+    }
     /**
      * 标签页切换时保持各子页面的临时状态（滚动位置、输入值等）
      */
@@ -137,11 +147,16 @@ public abstract class AIChatSettingsHubScreen extends Screen {
 
     /**
      * 在 LLM 和 TTS 站点权限不足时绘制提示文本
+     * <p>
+     * 绘制在列表下方的空白条内：该区域是"新建站点"按钮的位置，对无权限玩家本就为空。
+     * 列表底边为 {@code startY + BASE_HEIGHT - 52}，页脚上沿为 {@code startY + BASE_HEIGHT - 28}，
+     * 因此这里只有约 24 像素可用，文案必须保持简短。
      */
     protected void renderInsufficientPermissions(GuiGraphics graphics) {
         if (this.insufficientPermissions) {
             MutableComponent text = Component.translatable("ai.touhou_little_maid.chat.settings.hub.insufficient_permissions");
-            graphics.drawWordWrap(font, text, getContentX() + 20, getContentY() + 20, getContentWidth() - 60, 0xFFFF5555);
+            graphics.drawWordWrap(font, text, getContentX() + 6, this.getFooterTop() - 22,
+                    getContentWidth() - 20, 0xFFFF5555);
         }
     }
 
@@ -185,6 +200,10 @@ public abstract class AIChatSettingsHubScreen extends Screen {
 
     /**
      * 服务端同步站点数据后，用新数据重新打开当前标签页
+     * <p>
+     * 对于 {@code client_side} 站点（例如 Player2），服务端只负责声明"该站点应由玩家客户端执行"，
+     * 真正的地址、密钥、开关属于玩家本机配置。因此这里优先采用本机已有的同名站点，
+     * 否则玩家会看到服务端的开关状态，而实际生效的却是自己本机那份，产生误导。
      */
     public void reopenSelf(Map<String, LLMSite> llmSites, Map<String, TTSSite> ttsSites) {
         if (this.minecraft == null) {
@@ -192,9 +211,15 @@ public abstract class AIChatSettingsHubScreen extends Screen {
         }
         this.persistTransientState();
         this.state.llmSites.clear();
-        this.state.llmSites.putAll(llmSites);
+        llmSites.forEach((id, syncedSite) -> {
+            LLMSite localSite = syncedSite.clientSide() ? AvailableSites.LLM_SITES.get(id) : null;
+            this.state.llmSites.put(id, localSite != null ? localSite : syncedSite);
+        });
         this.state.ttsSites.clear();
-        this.state.ttsSites.putAll(ttsSites);
+        ttsSites.forEach((id, syncedSite) -> {
+            TTSSite localSite = syncedSite.clientSide() ? AvailableSites.TTS_SITES.get(id) : null;
+            this.state.ttsSites.put(id, localSite != null ? localSite : syncedSite);
+        });
         this.minecraft.setScreen(this.createTabScreen(this.getType()));
     }
 
@@ -301,9 +326,19 @@ public abstract class AIChatSettingsHubScreen extends Screen {
         }
 
         private static SharedState create(Map<String, LLMSite> llmSites, Map<String, TTSSite> ttsSites) {
+            Map<String, LLMSite> resolvedLlmSites = Maps.newLinkedHashMap();
+            llmSites.forEach((id, syncedSite) -> {
+                LLMSite localSite = syncedSite.clientSide() ? AvailableSites.LLM_SITES.get(id) : null;
+                resolvedLlmSites.put(id, localSite != null ? localSite : syncedSite);
+            });
+            Map<String, TTSSite> resolvedTtsSites = Maps.newLinkedHashMap();
+            ttsSites.forEach((id, syncedSite) -> {
+                TTSSite localSite = syncedSite.clientSide() ? AvailableSites.TTS_SITES.get(id) : null;
+                resolvedTtsSites.put(id, localSite != null ? localSite : syncedSite);
+            });
             return new SharedState(
-                    Maps.newLinkedHashMap(llmSites),
-                    Maps.newLinkedHashMap(ttsSites),
+                    resolvedLlmSites,
+                    resolvedTtsSites,
                     Maps.newLinkedHashMap(AvailableSites.STT_SITES),
                     AIConfig.STT_ENABLED.get(),
                     AIConfig.STT_TYPE.get(),

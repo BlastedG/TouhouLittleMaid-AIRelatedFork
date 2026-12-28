@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.network.message.ai;
 
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidSelfTalkManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import io.netty.buffer.ByteBuf;
@@ -42,6 +43,7 @@ public record OpenMaidAIChatPacket(int entityId) implements CustomPacketPayload 
         }
         Entity entity = player.level.getEntity(message.entityId);
         if (entity instanceof EntityMaid maid && maid.isAlive() && maid.isOwnedBy(player)) {
+            MaidSelfTalkManager.setOwnerChatScreenOpen(player.getUUID(), true);
             // 发送同步信息（包含 Token 用量）
             NetworkHandler.sendToClientPlayer(new SyncMaidAIDataPacket(maid, player), player);
         }

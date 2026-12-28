@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IChestType;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IMaidBauble;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidWirelessIOEvent;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.BondPerk;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.inventory.chest.ChestManager;
@@ -83,61 +84,91 @@ public class WirelessIOBauble implements IMaidBauble {
 
     @Override
     public void onTick(EntityMaid maid, ItemStack baubleItem) {
-        if (maid.tickCount % 100 == 0 && !maid.guiOpening) {
-            BlockPos bindingPos = ItemWirelessIO.getBindingPos(baubleItem);
+        boolean quartermaster = maid.getFavorabilityManager().hasPerk(BondPerk.QUARTERMASTER);
+        int tickInterval = quartermaster ? 50 : 100;
+        if (maid.tickCount % tickInterval != 0 || maid.guiOpening) {
+            return;
+        }
+
+        float maxDistance = maid.getRestrictRadius() * (quartermaster ? 1.5F : 1.0F);
+        double maxDistSqr = maxDistance * maxDistance;
+
+        IItemHandler maidInv = null;
+        List<Boolean> slotConfigData = null;
+        boolean processedAny = false;
+
+        for (int ch = 0; ch < ItemWirelessIO.MAX_CHANNELS; ch++) {
+            BlockPos bindingPos = ItemWirelessIO.getBindingPos(baubleItem, ch);
             if (bindingPos == null) {
-                return;
+                continue;
             }
-            float maxDistance = maid.getRestrictRadius();
-            if (maid.distanceToSqr(bindingPos.getX(), bindingPos.getY(), bindingPos.getZ()) > (maxDistance * maxDistance)) {
-                return;
+            if (maid.distanceToSqr(bindingPos.getX() + 0.5, bindingPos.getY() + 0.5, bindingPos.getZ() + 0.5) > maxDistSqr) {
+                continue;
+            }
+            if (!maid.level.isLoaded(bindingPos)) {
+                continue;
             }
             BlockEntity te = maid.level.getBlockEntity(bindingPos);
             if (te == null) {
-                return;
+                continue;
             }
-            for (IChestType type : ChestManager.getAllChestTypes()) {
-                if (!type.isChest(te)) {
-                    continue;
-                }
-                int openCount = type.getOpenCount(maid.level, bindingPos, te);
-                if (openCount > 0) {
-                    return;
-                }
-                IItemHandler chestInv = maid.level.getCapability(Capabilities.ItemHandler.BLOCK, te.getBlockPos(), null);
-                if (chestInv != null) {
-                    IItemHandler maidInv = maid.getAvailableInv(false);
-                    boolean isMaidToChest = ItemWirelessIO.isMaidToChest(baubleItem);
-                    boolean isBlacklist = ItemWirelessIO.isBlacklist(baubleItem);
-                    List<Boolean> slotConfig = ItemWirelessIO.getSlotConfig(baubleItem);
-                    List<Boolean> slotConfigData;
-                    if (slotConfig != null) {
-                        slotConfigData = new ArrayList<>(slotConfig);
+
+            IItemHandler chestInv = resolveContainerHandler(maid, bindingPos, te);
+            if (chestInv == null) {
+                continue;
+            }
+
+            if (maidInv == null) {
+                maidInv = maid.getAvailableInv(false);
+                List<Boolean> slotConfig = ItemWirelessIO.getSlotConfig(baubleItem);
+                if (slotConfig != null) {
+                    slotConfigData = new ArrayList<>(slotConfig);
+                    if (slotConfig.size() >= SLOT_NUM && maidInv.getSlots() >= 2) {
                         slotConfigData.set(maidInv.getSlots() - 2, slotConfig.get(SLOT_NUM - 2));
                         slotConfigData.set(maidInv.getSlots() - 1, slotConfig.get(SLOT_NUM - 1));
-                    } else {
-                        slotConfigData = new ArrayList<>(Collections.nCopies(SLOT_NUM, false));
                     }
-                    IItemHandler filterList = ItemWirelessIO.getFilterList(maid.registryAccess(), baubleItem);
-
-                    if (isMaidToChest) {
-                        var event = new MaidWirelessIOEvent.MaidToChest(maid, maidInv, chestInv, filterList, isBlacklist, slotConfigData);
-                        if (!NeoForge.EVENT_BUS.post(event).isCanceled()) {
-                            maidToChest(maidInv, chestInv, isBlacklist, filterList, slotConfigData);
-                        }
-                    } else {
-                        var event = new MaidWirelessIOEvent.ChestToMaid(maid, maidInv, chestInv, filterList, isBlacklist, slotConfigData);
-                        if (!NeoForge.EVENT_BUS.post(event).isCanceled()) {
-                            chestToMaid(chestInv, maidInv, isBlacklist, filterList, slotConfigData);
-                        }
-                    }
+                } else {
+                    slotConfigData = new ArrayList<>(Collections.nCopies(SLOT_NUM, false));
                 }
-                if (maid.getOwner() instanceof ServerPlayer serverPlayer) {
-                    InitTrigger.MAID_EVENT.get().trigger(serverPlayer, TriggerType.USE_WIRELESS_IO);
-                }
-                return;
             }
+
+            boolean isMaidToChest = ItemWirelessIO.isMaidToChest(baubleItem, ch);
+            boolean isBlacklist = ItemWirelessIO.isBlacklist(baubleItem, ch);
+            IItemHandler filterList = ItemWirelessIO.getFilterList(maid.registryAccess(), baubleItem, ch);
+
+            if (isMaidToChest) {
+                var event = new MaidWirelessIOEvent.MaidToChest(maid, maidInv, chestInv, filterList, isBlacklist, slotConfigData);
+                if (!NeoForge.EVENT_BUS.post(event).isCanceled()) {
+                    maidToChest(maidInv, chestInv, isBlacklist, filterList, slotConfigData);
+                }
+            } else {
+                var event = new MaidWirelessIOEvent.ChestToMaid(maid, maidInv, chestInv, filterList, isBlacklist, slotConfigData);
+                if (!NeoForge.EVENT_BUS.post(event).isCanceled()) {
+                    chestToMaid(chestInv, maidInv, isBlacklist, filterList, slotConfigData);
+                }
+            }
+            processedAny = true;
         }
+
+        if (processedAny && maid.getOwner() instanceof ServerPlayer serverPlayer) {
+            InitTrigger.MAID_EVENT.get().trigger(serverPlayer, TriggerType.USE_WIRELESS_IO);
+        }
+    }
+
+    @Nullable
+    private IItemHandler resolveContainerHandler(EntityMaid maid, BlockPos bindingPos, BlockEntity te) {
+        for (IChestType type : ChestManager.getAllChestTypes()) {
+            if (!type.isChest(te)) {
+                continue;
+            }
+            int openCount = type.getOpenCount(maid.level, bindingPos, te);
+            if (openCount > 0) {
+                return null;
+            }
+            return maid.level.getCapability(Capabilities.ItemHandler.BLOCK, te.getBlockPos(), null);
+        }
+        IItemHandler fallback = maid.level.getCapability(Capabilities.ItemHandler.BLOCK, te.getBlockPos(), null);
+        return fallback != null && fallback.getSlots() > 0 ? fallback : null;
     }
 
     private void maidToChest(IItemHandler maid, IItemHandler chest, boolean isBlacklist, IItemHandler filterList, List<Boolean> slotConfig) {
@@ -146,6 +177,9 @@ public class WirelessIOBauble implements IMaidBauble {
                 continue;
             }
             ItemStack maidInvItem = maid.getStackInSlot(i);
+            if (maidInvItem.isEmpty()) {
+                continue;
+            }
             boolean allowMove = isBlacklist;
             for (int j = 0; j < filterList.getSlots(); j++) {
                 ItemStack filterItem = filterList.getStackInSlot(j);
@@ -170,6 +204,9 @@ public class WirelessIOBauble implements IMaidBauble {
     private void chestToMaid(IItemHandler chest, IItemHandler maid, boolean isBlacklist, IItemHandler filterList, List<Boolean> slotConfig) {
         for (int i = 0; i < chest.getSlots(); i++) {
             ItemStack chestInvStack = chest.getStackInSlot(i);
+            if (chestInvStack.isEmpty()) {
+                continue;
+            }
             boolean allowMove = isBlacklist;
             for (int j = 0; j < filterList.getSlots(); j++) {
                 ItemStack filterItem = filterList.getStackInSlot(j);

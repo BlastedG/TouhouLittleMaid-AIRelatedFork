@@ -1,29 +1,50 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.favorability;
 
+import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidFavorabilityLevelChangeEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SpawnParticlePackage;
+import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
+import org.apache.commons.lang3.StringUtils;
 
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * FIXME：这个好感度机制太落伍了，未来需要重新设计一个更合理的好感度系统
+ * Bond 2.0 manager: handles favorability progression (0-384 / Levels 0-3),
+ * bounded bond-coupled Mood (0-100, never reducing permanent Bond), food variety tracking,
+ * and unlockable Role Perks (1 slot per Bond Level) with seamless migration for existing maids.
  */
 public class FavorabilityManager {
     public static final Map<String, Type> TYPES = Maps.newHashMap();
+
+    public static final int MAX_MOOD = 100;
+    public static final int RECENT_FOOD_WINDOW = 4;
 
     private static final int LEVEL_0 = 0;
     private static final int LEVEL_1 = 1;
@@ -55,10 +76,25 @@ public class FavorabilityManager {
     private static final double LEVEL_2_SWEEP_RANGE = 3;
     private static final double LEVEL_3_SWEEP_RANGE = 4;
 
+    private static final int MOOD_DRIFT_INTERVAL_TICKS = 1200;
+    private static final int RADIANT_HEAL_INTERVAL_TICKS = 200;
+
     private static final String TAG_NAME = "FavorabilityManagerCounter";
+    private static final String MOOD_TAG = "MaidBondMood";
+    private static final String PERKS_TAG = "MaidBondPerks";
+    private static final String RECENT_FOODS_TAG = "MaidBondRecentFoods";
+
+    private static final ResourceLocation VANGUARD_ARMOR_ID = ResourceLocation.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "bond_perk_vanguard_armor");
+    private static final ResourceLocation VANGUARD_TOUGHNESS_ID = ResourceLocation.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "bond_perk_vanguard_toughness");
+    private static final ResourceLocation VANGUARD_KNOCKBACK_ID = ResourceLocation.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "bond_perk_vanguard_knockback");
+    private static final ResourceLocation SWIFT_SPEED_ID = ResourceLocation.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "bond_perk_swift_speed");
+    private static final ResourceLocation SWIFT_ATTACK_SPEED_ID = ResourceLocation.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "bond_perk_swift_attack_speed");
 
     private final Map<String, Time> counter;
+    private final Deque<String> recentFoods = new ArrayDeque<>(RECENT_FOOD_WINDOW);
     private final EntityMaid maid;
+    private int moodDriftCounter = 0;
+    private int radiantHealCounter = 0;
 
     public FavorabilityManager(EntityMaid maid) {
         this.counter = Maps.newHashMap();
@@ -67,6 +103,26 @@ public class FavorabilityManager {
 
     public void tick() {
         counter.values().forEach(Time::tick);
+        if (this.maid.level == null || this.maid.level.isClientSide) {
+            return;
+        }
+        int moodStep = this.maid.isSleeping() ? 2 : 1;
+        this.moodDriftCounter += moodStep;
+        if (this.moodDriftCounter >= MOOD_DRIFT_INTERVAL_TICKS) {
+            this.moodDriftCounter = 0;
+            this.driftMoodTowardBaseline();
+        }
+        if (this.getMood() == MaidMood.RADIANT) {
+            this.radiantHealCounter++;
+            if (this.radiantHealCounter >= RADIANT_HEAL_INTERVAL_TICKS) {
+                this.radiantHealCounter = 0;
+                if (this.maid.isAlive() && this.maid.getHealth() < this.maid.getMaxHealth()) {
+                    this.maid.heal(0.5F);
+                }
+            }
+        } else {
+            this.radiantHealCounter = 0;
+        }
     }
 
     public void apply(String type) {
@@ -83,6 +139,7 @@ public class FavorabilityManager {
             } else {
                 this.add(type.getPoint());
             }
+            this.applyMoodForType(type);
             this.addCooldown(type.getTypeName(), type.getCooldown());
         }
     }
@@ -94,8 +151,221 @@ public class FavorabilityManager {
             } else {
                 this.add(point);
             }
+            this.applyMoodForType(type);
             this.addCooldown(type.getTypeName(), type.getCooldown());
         }
+    }
+
+    /**
+     * Applies meal favorability with a food-variety bonus: eating a food not in the maid's
+     * last {@value #RECENT_FOOD_WINDOW} meals grants +1 bonus bond point and +8 mood;
+     * repeated foods still grant normal points without any penalty.
+     */
+    public int applyMealWithVariety(Type mealType, int basePoints, ItemStack foodStack) {
+        if (!this.canAdd(mealType.getTypeName())) {
+            return 0;
+        }
+        String foodId = foodStack.isEmpty()
+                ? StringUtils.EMPTY
+                : BuiltInRegistries.ITEM.getKey(foodStack.getItem()).toString();
+        int priorOccurrences = 0;
+        if (StringUtils.isNotBlank(foodId)) {
+            for (String prev : this.recentFoods) {
+                if (prev.equals(foodId)) {
+                    priorOccurrences++;
+                }
+            }
+            while (this.recentFoods.size() >= RECENT_FOOD_WINDOW) {
+                this.recentFoods.removeFirst();
+            }
+            this.recentFoods.addLast(foodId);
+        }
+
+        int finalPoints = basePoints;
+        int moodGain;
+        if (priorOccurrences == 0 && StringUtils.isNotBlank(foodId)) {
+            finalPoints = basePoints + 1;
+            moodGain = 8;
+        } else if (priorOccurrences == 1) {
+            moodGain = 4;
+        } else {
+            moodGain = 1;
+        }
+
+        if (finalPoints > 0) {
+            this.add(finalPoints);
+        }
+        this.adjustMood(moodGain);
+        this.addCooldown(mealType.getTypeName(), mealType.getCooldown());
+        return finalPoints;
+    }
+
+    public int getRecentFoodVarietyCount() {
+        return Sets.newHashSet(this.recentFoods).size();
+    }
+
+    public int getMoodValue() {
+        return this.maid.getBondMood();
+    }
+
+    public MaidMood getMood() {
+        return MaidMood.fromValue(this.getMoodValue());
+    }
+
+    /**
+     * Higher Bond Levels maintain a happier natural resting mood.
+     */
+    public int getMoodBaseline() {
+        return switch (this.getLevel()) {
+            case LEVEL_1 -> 65;
+            case LEVEL_2 -> 75;
+            case LEVEL_3 -> 85;
+            default -> 55;
+        };
+    }
+
+    /**
+     * Higher Bond Levels protect the maid from dropping into miserable mood floors.
+     */
+    public int getMoodFloor() {
+        return switch (this.getLevel()) {
+            case LEVEL_1 -> 10;
+            case LEVEL_2 -> 20;
+            case LEVEL_3 -> 30;
+            default -> 0;
+        };
+    }
+
+    public void adjustMood(int delta) {
+        if (delta == 0) {
+            return;
+        }
+        int current = this.getMoodValue();
+        int minAllowed = Math.min(current, this.getMoodFloor());
+        int next = Mth.clamp(current + delta, minAllowed, MAX_MOOD);
+        if (next != current) {
+            this.maid.setBondMood(next);
+        }
+    }
+
+    private void driftMoodTowardBaseline() {
+        int current = this.getMoodValue();
+        int baseline = this.getMoodBaseline();
+        if (current < baseline) {
+            this.maid.setBondMood(Math.min(baseline, current + 2));
+        } else if (current > baseline) {
+            this.maid.setBondMood(Math.max(baseline, current - 1));
+        }
+    }
+
+    private void applyMoodForType(Type type) {
+        if (type == Type.DEATH) {
+            this.adjustMood(-15);
+        } else if (type == Type.BOSS_VICTORY) {
+            this.adjustMood(15);
+        } else if (type == Type.GOMOKU_WIN || type == Type.CCHESS_WIN || type == Type.WCHESS_WIN) {
+            this.adjustMood(10);
+        } else if (type == Type.SLEEP || type == Type.BOOKSHELF || type == Type.COMPUTER
+                   || type == Type.KEYBOARD || type == Type.GOMOKU || type == Type.ON_HOME_MEAL) {
+            this.adjustMood(6);
+        } else if (type == Type.CHAT_CARE) {
+            this.adjustMood(4);
+        } else if (type == Type.STEAL_EDIBLE_BLOCK || type == Type.HOME_MEAL || type == Type.WORK_MEAL) {
+            this.adjustMood(3);
+        }
+    }
+
+    public int getUnlockedPerkSlots() {
+        return this.getLevel();
+    }
+
+    public List<BondPerk> getActivePerks() {
+        String raw = this.maid.getBondPerksRaw();
+        if (StringUtils.isBlank(raw)) {
+            return List.of();
+        }
+        int limit = this.getUnlockedPerkSlots();
+        if (limit <= 0) {
+            return List.of();
+        }
+        List<BondPerk> perks = Lists.newArrayList();
+        for (String token : raw.split(",")) {
+            BondPerk perk = BondPerk.fromId(token);
+            if (perk != null && !perks.contains(perk)) {
+                perks.add(perk);
+                if (perks.size() >= limit) {
+                    break;
+                }
+            }
+        }
+        return perks;
+    }
+
+    public boolean hasPerk(BondPerk perk) {
+        if (perk == null || this.getUnlockedPerkSlots() <= 0) {
+            return false;
+        }
+        return this.getActivePerks().contains(perk);
+    }
+
+    public void setActivePerks(Collection<BondPerk> requested) {
+        int limit = this.getUnlockedPerkSlots();
+        List<BondPerk> sanitized = Lists.newArrayList();
+        if (requested != null && limit > 0) {
+            for (BondPerk perk : requested) {
+                if (perk != null && !sanitized.contains(perk)) {
+                    sanitized.add(perk);
+                    if (sanitized.size() >= limit) {
+                        break;
+                    }
+                }
+            }
+        }
+        String encoded = sanitized.stream().map(BondPerk::id).collect(Collectors.joining(","));
+        this.maid.setBondPerksRaw(encoded);
+        this.refreshPerkAttributes();
+    }
+
+    public void refreshPerkAttributes() {
+        if (this.maid.level == null || this.maid.level.isClientSide) {
+            return;
+        }
+        Set<BondPerk> active = Sets.newHashSet(this.getActivePerks());
+
+        applyTransientModifier(Attributes.ARMOR, VANGUARD_ARMOR_ID, 4.0, AttributeModifier.Operation.ADD_VALUE, active.contains(BondPerk.VANGUARD));
+        applyTransientModifier(Attributes.ARMOR_TOUGHNESS, VANGUARD_TOUGHNESS_ID, 2.0, AttributeModifier.Operation.ADD_VALUE, active.contains(BondPerk.VANGUARD));
+        applyTransientModifier(Attributes.KNOCKBACK_RESISTANCE, VANGUARD_KNOCKBACK_ID, 0.35, AttributeModifier.Operation.ADD_VALUE, active.contains(BondPerk.VANGUARD));
+
+        applyTransientModifier(Attributes.MOVEMENT_SPEED, SWIFT_SPEED_ID, 0.15, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL, active.contains(BondPerk.SWIFT_STRIDE));
+        applyTransientModifier(Attributes.ATTACK_SPEED, SWIFT_ATTACK_SPEED_ID, 0.10, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL, active.contains(BondPerk.SWIFT_STRIDE));
+    }
+
+    private void applyTransientModifier(
+            net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute,
+            ResourceLocation modifierId,
+            double amount,
+            AttributeModifier.Operation operation,
+            boolean enabled
+    ) {
+        AttributeInstance instance = this.maid.getAttribute(attribute);
+        if (instance == null) {
+            return;
+        }
+        boolean hasModifier = instance.hasModifier(modifierId);
+        if (enabled && !hasModifier) {
+            instance.addTransientModifier(new AttributeModifier(modifierId, amount, operation));
+        } else if (!enabled && hasModifier) {
+            instance.removeModifier(modifierId);
+        }
+    }
+
+    private void trimPerksToUnlockedSlots() {
+        List<BondPerk> trimmed = this.getActivePerks();
+        String encoded = trimmed.stream().map(BondPerk::id).collect(Collectors.joining(","));
+        if (!encoded.equals(this.maid.getBondPerksRaw())) {
+            this.maid.setBondPerksRaw(encoded);
+        }
+        this.refreshPerkAttributes();
     }
 
     private void addCooldown(String type, int tickCount) {
@@ -134,7 +404,7 @@ public class FavorabilityManager {
         } else if (favorability < LEVEL_3_POINT) {
             return (favorability - LEVEL_2_POINT) / (double) (LEVEL_3_POINT - LEVEL_2_POINT);
         } else {
-            return 0;
+            return 1.0;
         }
     }
 
@@ -148,37 +418,21 @@ public class FavorabilityManager {
     }
 
     public int getHealthByLevel(int level) {
-        switch (level) {
-            case LEVEL_1 -> {
-                return LEVEL_1_HEALTH;
-            }
-            case LEVEL_2 -> {
-                return LEVEL_2_HEALTH;
-            }
-            case LEVEL_3 -> {
-                return LEVEL_3_HEALTH;
-            }
-            default -> {
-                return LEVEL_0_HEALTH;
-            }
-        }
+        return switch (level) {
+            case LEVEL_1 -> LEVEL_1_HEALTH;
+            case LEVEL_2 -> LEVEL_2_HEALTH;
+            case LEVEL_3 -> LEVEL_3_HEALTH;
+            default -> LEVEL_0_HEALTH;
+        };
     }
 
     public int getAttackByLevel(int level) {
-        switch (level) {
-            case LEVEL_1 -> {
-                return LEVEL_1_ATTACK_DAMAGE;
-            }
-            case LEVEL_2 -> {
-                return LEVEL_2_ATTACK_DAMAGE;
-            }
-            case LEVEL_3 -> {
-                return LEVEL_3_ATTACK_DAMAGE;
-            }
-            default -> {
-                return LEVEL_0_ATTACK_DAMAGE;
-            }
-        }
+        return switch (level) {
+            case LEVEL_1 -> LEVEL_1_ATTACK_DAMAGE;
+            case LEVEL_2 -> LEVEL_2_ATTACK_DAMAGE;
+            case LEVEL_3 -> LEVEL_3_ATTACK_DAMAGE;
+            default -> LEVEL_0_ATTACK_DAMAGE;
+        };
     }
 
     public int getAttackDistancePlusByPoint(int favorability) {
@@ -211,20 +465,12 @@ public class FavorabilityManager {
     }
 
     public int getPointByLevel(int level) {
-        switch (level) {
-            case LEVEL_1 -> {
-                return LEVEL_1_POINT;
-            }
-            case LEVEL_2 -> {
-                return LEVEL_2_POINT;
-            }
-            case LEVEL_3 -> {
-                return LEVEL_3_POINT;
-            }
-            default -> {
-                return LEVEL_0_POINT;
-            }
-        }
+        return switch (level) {
+            case LEVEL_1 -> LEVEL_1_POINT;
+            case LEVEL_2 -> LEVEL_2_POINT;
+            case LEVEL_3 -> LEVEL_3_POINT;
+            default -> LEVEL_0_POINT;
+        };
     }
 
     public void add(int addPoint) {
@@ -254,6 +500,13 @@ public class FavorabilityManager {
                 if (maid.getMaxHealth() >= 100 && maid.getOwner() instanceof ServerPlayer serverPlayer) {
                     InitTrigger.MAID_EVENT.get().trigger(serverPlayer, TriggerType.MAID_100_HEALTHY);
                 }
+            }
+
+            // Celebrate Bond level-up with a mood lift up to at least the new baseline
+            if (this.getMoodValue() < this.getMoodBaseline()) {
+                this.maid.setBondMood(this.getMoodBaseline());
+            } else {
+                this.adjustMood(10);
             }
 
             if (maid.getOwner() instanceof ServerPlayer serverPlayer) {
@@ -302,6 +555,7 @@ public class FavorabilityManager {
                 }
             }
 
+            this.trimPerksToUnlockedSlots();
             // 最后触发事件和饰品
             this.onFavorabilityLevelChange(levelBefore, levelAfter);
         }
@@ -324,6 +578,17 @@ public class FavorabilityManager {
         CompoundTag data = new CompoundTag();
         this.counter.forEach((name, time) -> data.putInt(name, time.getTickCount()));
         compound.put(TAG_NAME, data);
+
+        compound.putInt(MOOD_TAG, this.getMoodValue());
+        String perksRaw = this.maid.getBondPerksRaw();
+        if (StringUtils.isNotBlank(perksRaw)) {
+            compound.putString(PERKS_TAG, perksRaw);
+        }
+        if (!this.recentFoods.isEmpty()) {
+            ListTag foodList = new ListTag();
+            this.recentFoods.forEach(foodId -> foodList.add(StringTag.valueOf(foodId)));
+            compound.put(RECENT_FOODS_TAG, foodList);
+        }
     }
 
     public void readAdditionalSaveData(CompoundTag compound) {
@@ -333,6 +598,35 @@ public class FavorabilityManager {
                 this.counter.put(name, new Time(data.getInt(name)));
             }
         }
+
+        // Seamless upgrade migration: existing maids without MaidBondMood start at their Bond Level's happy baseline
+        if (compound.contains(MOOD_TAG, Tag.TAG_INT)) {
+            this.maid.setBondMood(Math.max(this.getMoodFloor(), compound.getInt(MOOD_TAG)));
+        } else {
+            this.maid.setBondMood(this.getMoodBaseline());
+        }
+
+        if (compound.contains(PERKS_TAG, Tag.TAG_STRING)) {
+            this.maid.setBondPerksRaw(compound.getString(PERKS_TAG));
+        } else {
+            this.maid.setBondPerksRaw(StringUtils.EMPTY);
+        }
+
+        this.recentFoods.clear();
+        if (compound.contains(RECENT_FOODS_TAG, Tag.TAG_LIST)) {
+            ListTag foodList = compound.getList(RECENT_FOODS_TAG, Tag.TAG_STRING);
+            for (int i = 0; i < foodList.size(); i++) {
+                String foodId = foodList.getString(i);
+                if (StringUtils.isNotBlank(foodId)) {
+                    while (this.recentFoods.size() >= RECENT_FOOD_WINDOW) {
+                        this.recentFoods.removeFirst();
+                    }
+                    this.recentFoods.addLast(foodId);
+                }
+            }
+        }
+
+        this.trimPerksToUnlockedSlots();
     }
 
     public static class Time {

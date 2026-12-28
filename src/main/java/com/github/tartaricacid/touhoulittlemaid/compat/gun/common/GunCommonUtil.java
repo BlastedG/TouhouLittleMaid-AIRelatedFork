@@ -68,6 +68,35 @@ public class GunCommonUtil {
         return null;
     }
 
+    @Nullable
+    public static String getGunType(ItemStack stack) {
+        if (TacCompat.isGun(stack)) {
+            return TacCompat.getGunType(stack);
+        }
+        if (SWarfareCompat.isGun(stack)) {
+            return SWarfareCompat.getGunType(stack);
+        }
+        return null;
+    }
+
+    public static int getGunCategoryPriority(ItemStack stack) {
+        String type = getGunType(stack);
+        if (type == null) {
+            return 0;
+        }
+        return switch (type) {
+            case "rifle" -> 8;
+            case "dmr", "marksman", "marksman_rifle" -> 7;
+            case "mg", "lmg" -> 6;
+            case "smg" -> 5;
+            case "shotgun" -> 4;
+            case "sniper" -> 3;
+            case "pistol" -> 2;
+            case "rpg", "launcher" -> 1;
+            default -> 8;
+        };
+    }
+
     public static Optional<Boolean> canSee(EntityMaid maid, LivingEntity target) {
         ItemStack handItem = maid.getMainHandItem();
         if (TacCompat.isGun(handItem)) {

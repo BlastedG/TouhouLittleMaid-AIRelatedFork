@@ -50,6 +50,8 @@ public class TTSPlayer2FormLayout extends TTSSiteFormLayout {
             showStatus.accept(MODEL_IS_EMPTY);
             return null;
         }
-        return new TTSPlayer2Site(site.id(), site.icon(), url, site.enabled(), models, site.headers());
+        // 必须带上 clientSide：它是"由哪一方执行语音合成"的声明，
+        // 不是玩家可编辑的字段，重建时丢弃会让站点错误地改回服务端合成
+        return new TTSPlayer2Site(site.id(), site.icon(), url, site.enabled(), site.clientSide(), models, site.headers());
     }
 }

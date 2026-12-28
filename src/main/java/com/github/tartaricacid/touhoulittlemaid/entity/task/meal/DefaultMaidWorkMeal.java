@@ -42,8 +42,8 @@ public class DefaultMaidWorkMeal implements IMaidMeal {
             float total = nutrition + nutrition * saturationModifier * 2;
             // 原版的熟牛肉之类的一般在 20 左右（除了迷之炖菜为 34.2）
             int point = maid.getRandom().nextInt(MAX_PROBABILITY) < total ? 0 : 1;
-            maid.getFavorabilityManager().apply(Type.WORK_MEAL, point);
-            if (point == 1) {
+            int awarded = maid.getFavorabilityManager().applyMealWithVariety(Type.WORK_MEAL, point, stack);
+            if (awarded > 0) {
                 NetworkHandler.sendToNearby(maid, new SpawnParticlePackage(maid.getId(), SpawnParticlePackage.Type.HEART, stack.getUseDuration(maid)));
             }
         }

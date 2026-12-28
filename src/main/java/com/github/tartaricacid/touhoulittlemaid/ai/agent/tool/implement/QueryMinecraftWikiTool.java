@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite.LLM_HTTP_CLIENT;
 
@@ -42,7 +43,7 @@ public class QueryMinecraftWikiTool implements ITool<String> {
     );
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
-    private static final long TOTAL_TIMEOUT_SECONDS = 40;
+    private static final long TOTAL_TIMEOUT_SECONDS = 80;
 
     @Override
     public String id() {
@@ -51,20 +52,14 @@ public class QueryMinecraftWikiTool implements ITool<String> {
 
     @Override
     public String summary(EntityMaid maid) {
-        return """
-                LOW PRIORITY knowledge lookup for authoritative vanilla Minecraft Wiki information.
-                Use only when the user explicitly asks to look up/wiki/search Minecraft knowledge, or when no more specific game, crafting, item, action, or mod-provided tool can answer or execute the request.
-                Do NOT use this for crafting/recipe/item operations when a dedicated crafting or item tool is available.
-                MAX 2 attempts; stop immediately if no results found.
-                """.trim();
+        return "LOW PRIORITY vanilla Minecraft Wiki lookup. Use only when asked or no specific game/mod tool applies. Max 2 attempts.";
     }
 
     @Override
     public Parameter parameters(ObjectParameter root, EntityMaid maid) {
-        StringParameter query = StringParameter.create().setDescription(
-                "The search keyword or phrase. Use specific nouns (e.g., 'Creeper', 'Redstone', 'Enderman') " +
-                "instead of complex natural language sentences to ensure accurate wiki indexing"
-        ).setRange(1, 80);
+        StringParameter query = StringParameter.create()
+                .setDescription("Specific noun/phrase (e.g. 'Creeper', 'Redstone').")
+                .setRange(1, 80);
         root.addProperties(QUERY_PARAMETER_ID, query);
         return root;
     }
@@ -128,7 +123,11 @@ public class QueryMinecraftWikiTool implements ITool<String> {
                         callback.refreshWaitingChatBubble(tip);
 
                         if (throwable != null) {
-                            String error = "Error: " + throwable.getMessage();
+                            // orTimeout 抛出的 TimeoutException 没有 message，必须显式区分，
+                            // 否则会退化成 "Error: null"，完全看不出是超时
+                            String error = throwable instanceof TimeoutException
+                                    ? "Error: timed out after %d seconds".formatted(TOTAL_TIMEOUT_SECONDS)
+                                    : ITool.describeError(throwable);
                             finalResult.complete(callback.addToolResult(error, toolCallId));
                         } else {
                             // 将子 Agent 提取的知识回填给主 Agent

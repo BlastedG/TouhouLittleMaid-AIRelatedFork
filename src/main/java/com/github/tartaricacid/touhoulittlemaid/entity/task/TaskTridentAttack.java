@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidAttackTridentTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidRangedWalkToTarget;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidTridentTargetTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.BondPerk;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
@@ -119,8 +120,11 @@ public class TaskTridentAttack implements IRangedAttackTask {
             EnchantmentHelper.updateEnchantments(tridentItem, mutable -> mutable.set(loyalty, 0));
         }
 
-        // TODO：伤害和好感度挂钩
         ThrownTrident thrownTrident = new ThrownTrident(shooter.level, shooter, tridentItem);
+        int bondLevel = shooter.getFavorabilityManager().getLevel();
+        if (bondLevel > 0) {
+            thrownTrident.setBaseDamage(thrownTrident.getBaseDamage() + bondLevel * 1.5D);
+        }
         double x = target.getX() - shooter.getX();
         double y = target.getEyeY() - shooter.getEyeY();
         double z = target.getZ() - shooter.getZ();
@@ -129,6 +133,9 @@ public class TaskTridentAttack implements IRangedAttackTask {
         float distance = shooter.distanceTo(target);
         float velocity = Mth.clamp(distance / 10f, 1.6f, 3.2f);
         float inaccuracy = 1 - Mth.clamp(distance / 100f, 0, 0.9f);
+        if (shooter.getFavorabilityManager().hasPerk(BondPerk.SHARPSHOOTER)) {
+            inaccuracy *= 0.5F;
+        }
 
         // 射出的三叉戟忽略重力，从而能让女仆百发百中
         thrownTrident.setNoGravity(true);

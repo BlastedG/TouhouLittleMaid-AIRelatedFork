@@ -3,6 +3,7 @@ package com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.request;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.Role;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.ToolCall;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.JsonElement;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -22,6 +23,21 @@ public class ChatMessage {
     @Nullable
     private String toolCallId = null;
 
+    @SerializedName("reasoning_content")
+    @Nullable
+    private String reasoningContent = null;
+
+    // Added to preserve Gemini 3.1+ reasoning state (thought_signature)
+    // Sometimes Gemini attaches the signature directly to the assistant message.
+    @SerializedName("extra_content")
+    @Nullable
+    private JsonElement extraContent = null;
+
+    // Added for OpenRouter Gemini reasoning blocks and thought_signature round-tripping
+    @SerializedName("reasoning_details")
+    @Nullable
+    private JsonElement reasoningDetails = null;
+
     private ChatMessage(String role, String content) {
         this.role = role;
         this.content = content;
@@ -33,6 +49,32 @@ public class ChatMessage {
 
     public String getContent() {
         return content;
+    }
+
+    @Nullable
+    public String getReasoningContent() {
+        return reasoningContent;
+    }
+
+    public void setReasoningContent(@Nullable String reasoningContent) {
+        this.reasoningContent = reasoningContent;
+    }
+
+    public JsonElement getExtraContent() {
+        return extraContent;
+    }
+
+    public void setExtraContent(JsonElement extraContent) {
+        this.extraContent = extraContent;
+    }
+
+    @Nullable
+    public JsonElement getReasoningDetails() {
+        return reasoningDetails;
+    }
+
+    public void setReasoningDetails(@Nullable JsonElement reasoningDetails) {
+        this.reasoningDetails = reasoningDetails;
     }
 
     public static ChatMessage systemChat(String content) {
@@ -54,6 +96,24 @@ public class ChatMessage {
     public static ChatMessage assistantChat(String content, List<ToolCall> toolCalls) {
         ChatMessage chatMessage = new ChatMessage(Role.ASSISTANT.getId(), content);
         chatMessage.toolCalls = toolCalls;
+        return chatMessage;
+    }
+
+    public static ChatMessage assistantChat(String content, @Nullable List<ToolCall> toolCalls,
+                                            @Nullable String reasoningContent, @Nullable JsonElement extraContent) {
+        return assistantChat(content, toolCalls, reasoningContent, extraContent, null);
+    }
+
+    public static ChatMessage assistantChat(String content, @Nullable List<ToolCall> toolCalls,
+                                            @Nullable String reasoningContent, @Nullable JsonElement extraContent,
+                                            @Nullable JsonElement reasoningDetails) {
+        ChatMessage chatMessage = new ChatMessage(Role.ASSISTANT.getId(), content);
+        if (toolCalls != null && !toolCalls.isEmpty()) {
+            chatMessage.toolCalls = toolCalls;
+        }
+        chatMessage.reasoningContent = reasoningContent;
+        chatMessage.extraContent = extraContent;
+        chatMessage.reasoningDetails = reasoningDetails;
         return chatMessage;
     }
 

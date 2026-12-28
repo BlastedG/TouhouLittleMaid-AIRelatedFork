@@ -81,7 +81,7 @@ public class SettingEditScreen extends Screen {
                 Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.edit_custom_setting.edit"),
                 Component.literal("Custom Setting Box")));
         this.customSetting.setValue(manager.customSetting);
-        this.customSetting.setCharacterLimit(4096);
+        this.customSetting.setCharacterLimit(409600);
         this.customSetting.setValueListener(s -> manager.customSetting = s);
 
         MutableComponent export = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.edit_custom_setting.export");

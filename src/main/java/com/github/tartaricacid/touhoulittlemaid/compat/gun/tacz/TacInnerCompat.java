@@ -10,6 +10,7 @@ import com.tacz.guns.api.item.GunTabType;
 import com.tacz.guns.api.item.IAmmo;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.gun.FireMode;
+import com.tacz.guns.entity.shooter.ShooterDataHolder;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import net.minecraft.resources.ResourceLocation;
@@ -35,6 +36,18 @@ public class TacInnerCompat {
 
     static boolean isGun(ItemStack itemStack) {
         return itemStack.getItem() instanceof IGun;
+    }
+
+    @Nullable
+    static String getGunType(ItemStack stack) {
+        IGun iGun = IGun.getIGunOrNull(stack);
+        if (iGun == null) {
+            return null;
+        }
+        ResourceLocation gunId = iGun.getGunId(stack);
+        return TimelessAPI.getCommonGunIndex(gunId)
+                .map(index -> index.getType() != null ? index.getType().toLowerCase(Locale.ENGLISH) : "")
+                .orElse("");
     }
 
     static boolean canSee(EntityMaid maid, LivingEntity target) {
@@ -86,10 +99,50 @@ public class TacInnerCompat {
         float radius = shooter.getRestrictRadius();
 
         IGunOperator gunOperator = IGunOperator.fromLivingEntity(shooter);
+        ShooterDataHolder dataHolder = gunOperator.getDataHolder();
+        if (dataHolder.currentGunItem == null || gunOperator.getCacheProperty() == null) {
+            gunOperator.draw(shooter::getMainHandItem);
+            // 多加 2 tick，用来平衡延迟
+            return Math.round(gunData.getDrawTime() * 20) + 2;
+        }
+
         ShootResult result = gunOperator.shoot(() -> pitch, () -> yaw);
 
         if (result == ShootResult.ID_NOT_EXIST || result == ShootResult.NOT_GUN) {
             return 100;
+        }
+
+        if (result == ShootResult.NOT_DRAW) {
+            gunOperator.draw(shooter::getMainHandItem);
+            // 多加 2 tick，用来平衡延迟
+            return Math.round(gunData.getDrawTime() * 20) + 2;
+        }
+
+        if (result == ShootResult.UNKNOWN_FAIL) {
+            // 兼容官方版 TaCZ 1.2.0 GunScriptGuard 在未切枪或脚本异常时返回 UNKNOWN_FAIL
+            gunOperator.draw(shooter::getMainHandItem);
+            return Math.max(Math.round(gunData.getDrawTime() * 20) + 2, 20);
+        }
+
+        if (result == ShootResult.NEED_BOLT) {
+            gunOperator.bolt();
+            return Math.round(gunData.getBoltActionTime() * 20) + 2;
+        }
+
+        if (result == ShootResult.NO_AMMO) {
+            // reload 不会触发 MaidRequestItemEvent，此处手动请求弹药
+            var availableInv = shooter.getAvailableInv(true);
+            ItemsUtil.findStackSlot(availableInv, stack -> {
+                IAmmo ammo = IAmmo.getIAmmoOrNull(stack);
+                return ammo != null && ammo.isAmmoOfGun(gunItem, stack);
+            });
+            gunOperator.reload();
+            float emptyTime = gunData.getReloadData().getCooldown().getEmptyTime();
+            return Math.round(emptyTime * 20) + 2;
+        }
+
+        if (result == ShootResult.IS_DRAWING || result == ShootResult.IS_RELOADING || result == ShootResult.IS_BOLTING) {
+            return 2;
         }
 
         // 如果是狙击枪，应用瞄准
@@ -113,29 +166,6 @@ public class TacInnerCompat {
                 // 多加 2 tick，用来平衡延迟
                 return Math.round(gunData.getAimTime() * 20) + 2;
             }
-        }
-
-        if (result == ShootResult.NOT_DRAW) {
-            gunOperator.draw(shooter::getMainHandItem);
-            // 多加 2 tick，用来平衡延迟
-            return Math.round(gunData.getDrawTime() * 20) + 2;
-        }
-
-        if (result == ShootResult.NEED_BOLT) {
-            gunOperator.bolt();
-            return Math.round(gunData.getBoltActionTime() * 20) + 2;
-        }
-
-        if (result == ShootResult.NO_AMMO) {
-            // reload 不会触发 MaidRequestItemEvent，此处手动请求弹药
-            var availableInv = shooter.getAvailableInv(true);
-            ItemsUtil.findStackSlot(availableInv, stack -> {
-                IAmmo ammo = IAmmo.getIAmmoOrNull(stack);
-                return ammo != null && ammo.isAmmoOfGun(gunItem, stack);
-            });
-            gunOperator.reload();
-            float emptyTime = gunData.getReloadData().getCooldown().getEmptyTime();
-            return Math.round(emptyTime * 20) + 2;
         }
 
         FireMode fireMode = iGun.getFireMode(gunItem);

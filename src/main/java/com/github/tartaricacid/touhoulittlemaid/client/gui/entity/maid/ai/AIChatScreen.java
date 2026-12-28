@@ -14,6 +14,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ai.SaveMaidAIDataPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SendUserChatPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ai.OpenAIConfigPacket;
+import com.github.tartaricacid.touhoulittlemaid.network.message.ai.RegenerateUserChatPacket;
 import com.google.common.collect.Lists;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -33,10 +34,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.MAIN_SELF_TALK_SITE;
+import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.MAIN_WEB_SEARCH_SITE;
+import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.NO_FALLBACK_SITE;
+import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.NO_SELF_TALK_SITE;
 import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.NO_TTS_SITE;
+import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatSerializable.NO_WEB_SEARCH_SITE;
 
 public class AIChatScreen extends Screen {
     private static final int POPUP_ROW_HEIGHT = 16;
+    private static final int POPUP_TAB_HEIGHT = 16;
 
     private final EntityMaid maid;
     private final MaidAIChatManager manager;
@@ -49,12 +56,15 @@ public class AIChatScreen extends Screen {
     private FlatColorButton configButton;
     private FlatColorButton historyButton;
     private FlatColorButton settingButton;
+    private FlatColorButton regenerateButton;
 
     private FlatColorButton llmButton;
+    private FlatColorButton selfTalkButton;
     private FlatColorButton ttsButton;
     private FlatColorButton langButton;
 
     private PopupType openPopup;
+    private LLMPopupTab llmPopupTab = LLMPopupTab.MAIN;
     private int popupScrollOffset;
     private @Nullable PopupGeometry popupGeometry;
 
@@ -97,14 +107,14 @@ public class AIChatScreen extends Screen {
         // 添加上侧配置按钮
         int y = inputY - 28, size = 18, gap = 2;
         this.addLeftButtons(inputX - 8, y, size, gap);
-        this.addRightButtons(inputX + inputWidth - size * 3 + gap * 2, y, size, gap);
+        this.addRightButtons(inputX + inputWidth - size * 4 + gap, y, size, gap);
         // 刷新下拉框相关内容的状态
         this.refreshSelectorButtons();
     }
 
     private void addInputWidget(int inputX, int inputY, int inputWidth, String currentInput) {
         this.input = new EditBox(this.getMinecraft().fontFilterFishy, inputX, inputY, inputWidth, 20, Component.translatable("chat.editBox"));
-        this.input.setMaxLength(128);
+        this.input.setMaxLength(10240);
         this.input.setBordered(false);
         this.input.setValue(currentInput);
         this.input.setCanLoseFocus(false);
@@ -130,11 +140,20 @@ public class AIChatScreen extends Screen {
         this.configButton = this.addRenderableWidget(new FlatColorButton(leftX, y, size, size, Component.literal("⚙"), b -> {
             OpenAIConfigPacket.sendToServer();
         }).setTooltips("ai.touhou_little_maid.chat.button.config.tip"));
+
+        leftX = leftX + size + gap;
+        this.regenerateButton = this.addRenderableWidget(new FlatColorButton(leftX, y, size, size, Component.literal("↻"), b -> {
+            this.regenerateLastChat();
+        }).setTooltips("ai.touhou_little_maid.chat.button.regenerate.tip"));
     }
 
     private void addRightButtons(int rightX, int y, int size, int gap) {
         this.llmButton = this.addRenderableWidget(new FlatColorButton(rightX, y, size, size, Component.literal("✦"),
                 b -> this.togglePopup(PopupType.LLM)).setTooltips("ai.touhou_little_maid.chat.button.llm.tip"));
+
+        rightX = rightX + size + gap;
+        this.selfTalkButton = this.addRenderableWidget(new FlatColorButton(rightX, y, size, size, Component.literal("💭"),
+                b -> this.togglePopup(PopupType.SELF_TALK)).setTooltips("ai.touhou_little_maid.chat.button.self_talk.tip"));
 
         rightX = rightX + size + gap;
         this.ttsButton = this.addRenderableWidget(new FlatColorButton(rightX, y, size, size, Component.literal("🔊"),
@@ -151,18 +170,24 @@ public class AIChatScreen extends Screen {
             this.openPopup = null;
         } else {
             this.openPopup = type;
+            if (type == PopupType.LLM) {
+                this.llmPopupTab = LLMPopupTab.MAIN;
+            }
         }
         this.refreshSelectorButtons();
     }
 
     private void refreshSelectorButtons() {
         this.llmButton.setSelect(this.openPopup == PopupType.LLM);
+        this.selfTalkButton.setSelect(this.openPopup == PopupType.SELF_TALK);
         this.ttsButton.setSelect(this.openPopup == PopupType.TTS);
         this.langButton.setSelect(this.openPopup == PopupType.LANGUAGE);
 
         this.llmButton.active = !ClientAvailableSitesSync.getClientLLMSites().isEmpty();
+        this.selfTalkButton.active = !this.getPopupEntries(PopupType.SELF_TALK).isEmpty();
         this.ttsButton.active = !this.getPopupEntries(PopupType.TTS).isEmpty();
         this.langButton.active = !SupportLanguage.SUPPORTED_LANGUAGES.isEmpty();
+        this.regenerateButton.active = this.manager.hasUserHistory();
 
         if (this.openPopup == null) {
             this.popupGeometry = null;
@@ -180,8 +205,24 @@ public class AIChatScreen extends Screen {
 
         switch (type) {
             case LLM -> {
-                this.manager.llmSite = entry.site();
-                this.manager.llmModel = entry.model();
+                switch (this.llmPopupTab) {
+                    case MAIN -> {
+                        this.manager.llmSite = entry.site();
+                        this.manager.llmModel = entry.model();
+                    }
+                    case FALLBACK -> {
+                        this.manager.fallbackLlmSite = entry.site();
+                        this.manager.fallbackLlmModel = entry.model();
+                    }
+                    case WEB_SEARCH -> {
+                        this.manager.webSearchSite = entry.site();
+                        this.manager.webSearchModel = entry.model();
+                    }
+                }
+            }
+            case SELF_TALK -> {
+                this.manager.selfTalkSite = entry.site();
+                this.manager.selfTalkModel = entry.model();
             }
             case TTS -> {
                 this.manager.ttsSite = entry.site();
@@ -203,7 +244,49 @@ public class AIChatScreen extends Screen {
         List<PopupEntry> entries = Lists.newArrayList();
         if (Objects.requireNonNull(type) == PopupType.LLM) {
             var llmSites = ClientAvailableSitesSync.getClientLLMSites();
-            this.addSiteModelEntries(entries, llmSites, this.manager.llmSite, this.manager.llmModel);
+            switch (this.llmPopupTab) {
+                case MAIN -> this.addSiteModelEntries(entries, llmSites, this.manager.llmSite, this.manager.llmModel);
+                case FALLBACK -> {
+                    boolean isNone = MaidAIChatSerializable.isNoFallbackSite(this.manager.fallbackLlmSite);
+                    MutableComponent noneName = Component.translatable("ai.touhou_little_maid.chat.site.none.name");
+                    entries.add(new PopupEntry(noneName, false, isNone, NO_FALLBACK_SITE, StringUtils.EMPTY, null));
+
+                    String selectedSite = isNone ? StringUtils.EMPTY : this.manager.fallbackLlmSite;
+                    String selectedModel = isNone ? StringUtils.EMPTY : this.manager.fallbackLlmModel;
+                    this.addSiteModelEntries(entries, llmSites, selectedSite, selectedModel);
+                }
+                case WEB_SEARCH -> {
+                    boolean isNoWebSearch = MaidAIChatSerializable.isNoWebSearchSite(this.manager.webSearchSite);
+                    boolean isFollowMain = MaidAIChatSerializable.isMainWebSearchSite(this.manager.webSearchSite);
+
+                    MutableComponent disabledName = Component.translatable("ai.touhou_little_maid.chat.settings.hub.disabled");
+                    entries.add(new PopupEntry(disabledName, false, isNoWebSearch, NO_WEB_SEARCH_SITE, StringUtils.EMPTY, null));
+
+                    MutableComponent followMainName = Component.translatable("ai.touhou_little_maid.chat.site.follow_main.name");
+                    entries.add(new PopupEntry(followMainName, false, isFollowMain, MAIN_WEB_SEARCH_SITE, StringUtils.EMPTY, null));
+
+                    String selectedSite = (isNoWebSearch || isFollowMain) ? StringUtils.EMPTY : this.manager.webSearchSite;
+                    String selectedModel = (isNoWebSearch || isFollowMain) ? StringUtils.EMPTY : this.manager.webSearchModel;
+                    this.addSiteModelEntries(entries, llmSites, selectedSite, selectedModel);
+                }
+            }
+            return entries;
+        }
+
+        if (type == PopupType.SELF_TALK) {
+            boolean isNoSelfTalk = MaidAIChatSerializable.isNoSelfTalkSite(this.manager.selfTalkSite);
+            boolean isFollowMain = MaidAIChatSerializable.isMainSelfTalkSite(this.manager.selfTalkSite);
+
+            MutableComponent disabledName = Component.translatable("ai.touhou_little_maid.chat.settings.hub.disabled");
+            entries.add(new PopupEntry(disabledName, false, isNoSelfTalk, NO_SELF_TALK_SITE, StringUtils.EMPTY, null));
+
+            MutableComponent followMainName = Component.translatable("ai.touhou_little_maid.chat.site.follow_main.name");
+            entries.add(new PopupEntry(followMainName, false, isFollowMain, MAIN_SELF_TALK_SITE, StringUtils.EMPTY, null));
+
+            var llmSites = ClientAvailableSitesSync.getClientLLMSites();
+            String selectedSite = (isNoSelfTalk || isFollowMain) ? StringUtils.EMPTY : this.manager.selfTalkSite;
+            String selectedModel = (isNoSelfTalk || isFollowMain) ? StringUtils.EMPTY : this.manager.selfTalkModel;
+            this.addSiteModelEntries(entries, llmSites, selectedSite, selectedModel);
             return entries;
         }
 
@@ -298,6 +381,7 @@ public class AIChatScreen extends Screen {
     private FlatColorButton getPopupAnchor(PopupType type) {
         return switch (type) {
             case LLM -> this.llmButton;
+            case SELF_TALK -> this.selfTalkButton;
             case TTS -> this.ttsButton;
             case LANGUAGE -> this.langButton;
         };
@@ -311,6 +395,27 @@ public class AIChatScreen extends Screen {
         if (StringUtils.isBlank(this.manager.llmSite) || !llmSites.containsKey(this.manager.llmSite)) {
             this.manager.llmSite = this.getDefaultLLMSite(llmSites);
         }
+        if (MaidAIChatSerializable.isNoFallbackSite(this.manager.fallbackLlmSite)) {
+            this.manager.fallbackLlmSite = NO_FALLBACK_SITE;
+            this.manager.fallbackLlmModel = StringUtils.EMPTY;
+        } else if (!llmSites.containsKey(this.manager.fallbackLlmSite)) {
+            this.manager.fallbackLlmSite = NO_FALLBACK_SITE;
+            this.manager.fallbackLlmModel = StringUtils.EMPTY;
+        }
+        if (MaidAIChatSerializable.isNoWebSearchSite(this.manager.webSearchSite)
+            || MaidAIChatSerializable.isMainWebSearchSite(this.manager.webSearchSite)) {
+            this.manager.webSearchModel = StringUtils.EMPTY;
+        } else if (!llmSites.containsKey(this.manager.webSearchSite)) {
+            this.manager.webSearchSite = NO_WEB_SEARCH_SITE;
+            this.manager.webSearchModel = StringUtils.EMPTY;
+        }
+        if (MaidAIChatSerializable.isNoSelfTalkSite(this.manager.selfTalkSite)
+            || MaidAIChatSerializable.isMainSelfTalkSite(this.manager.selfTalkSite)) {
+            this.manager.selfTalkModel = StringUtils.EMPTY;
+        } else if (!llmSites.containsKey(this.manager.selfTalkSite)) {
+            this.manager.selfTalkSite = MAIN_SELF_TALK_SITE;
+            this.manager.selfTalkModel = StringUtils.EMPTY;
+        }
         if (MaidAIChatSerializable.isNoTTSSite(this.manager.ttsSite)) {
             this.manager.ttsModel = StringUtils.EMPTY;
         } else if (StringUtils.isNotBlank(this.manager.ttsSite) && !ttsSites.containsKey(this.manager.ttsSite)) {
@@ -320,6 +425,20 @@ public class AIChatScreen extends Screen {
         // 模型存在判定
         var llmModels = llmSites.get(this.manager.llmSite);
         this.manager.llmModel = this.ensureExistingModel(llmModels, this.manager.llmModel);
+        if (!MaidAIChatSerializable.isNoFallbackSite(this.manager.fallbackLlmSite)) {
+            var fallbackModels = llmSites.get(this.manager.fallbackLlmSite);
+            this.manager.fallbackLlmModel = this.ensureExistingModel(fallbackModels, this.manager.fallbackLlmModel);
+        }
+        if (!MaidAIChatSerializable.isNoWebSearchSite(this.manager.webSearchSite)
+            && !MaidAIChatSerializable.isMainWebSearchSite(this.manager.webSearchSite)) {
+            var webSearchModels = llmSites.get(this.manager.webSearchSite);
+            this.manager.webSearchModel = this.ensureExistingModel(webSearchModels, this.manager.webSearchModel);
+        }
+        if (!MaidAIChatSerializable.isNoSelfTalkSite(this.manager.selfTalkSite)
+            && !MaidAIChatSerializable.isMainSelfTalkSite(this.manager.selfTalkSite)) {
+            var selfTalkModels = llmSites.get(this.manager.selfTalkSite);
+            this.manager.selfTalkModel = this.ensureExistingModel(selfTalkModels, this.manager.selfTalkModel);
+        }
         if (MaidAIChatSerializable.isNoTTSSite(this.manager.ttsSite)) {
             this.manager.ttsModel = StringUtils.EMPTY;
         } else {
@@ -394,7 +513,9 @@ public class AIChatScreen extends Screen {
             this.historyButton.renderToolTip(graphics, this, mouseX, mouseY);
             this.settingButton.renderToolTip(graphics, this, mouseX, mouseY);
             this.configButton.renderToolTip(graphics, this, mouseX, mouseY);
+            this.regenerateButton.renderToolTip(graphics, this, mouseX, mouseY);
             this.llmButton.renderToolTip(graphics, this, mouseX, mouseY);
+            this.selfTalkButton.renderToolTip(graphics, this, mouseX, mouseY);
             this.ttsButton.renderToolTip(graphics, this, mouseX, mouseY);
             this.langButton.renderToolTip(graphics, this, mouseX, mouseY);
         }
@@ -419,6 +540,20 @@ public class AIChatScreen extends Screen {
                 StringUtils.defaultIfEmpty(this.manager.llmSite, "*"),
                 ClientAvailableSitesSync.getLLMModelName(this.manager.llmSite, this.manager.llmModel)
         );
+        if (!MaidAIChatSerializable.isNoFallbackSite(this.manager.fallbackLlmSite)) {
+            llmModelSummary += " ↳ %s / %s".formatted(
+                    this.manager.fallbackLlmSite,
+                    ClientAvailableSitesSync.getLLMModelName(this.manager.fallbackLlmSite, this.manager.fallbackLlmModel)
+            );
+        }
+        if (!MaidAIChatSerializable.isNoWebSearchSite(this.manager.webSearchSite)
+            && !MaidAIChatSerializable.isMainWebSearchSite(this.manager.webSearchSite)) {
+            llmModelSummary += " | %s: %s / %s".formatted(
+                    this.getLLMPopupTabLabel(LLMPopupTab.WEB_SEARCH).getString(),
+                    this.manager.webSearchSite,
+                    ClientAvailableSitesSync.getLLMModelName(this.manager.webSearchSite, this.manager.webSearchModel)
+            );
+        }
         MutableComponent llmSummary = Component.translatable("ai.touhou_little_maid.chat.summary.llm", llmModelSummary);
         String trimmedLeft = this.trimToWidth(llmSummary.getString(), scaledHalfWidth);
         graphics.drawString(this.font, trimmedLeft, scaledLeft, scaledY, 0xFFADADAD);
@@ -521,6 +656,7 @@ public class AIChatScreen extends Screen {
 
     private boolean isPopupTriggerHovered(double mouseX, double mouseY) {
         return this.isButtonHovered(this.llmButton, mouseX, mouseY)
+               || this.isButtonHovered(this.selfTalkButton, mouseX, mouseY)
                || this.isButtonHovered(this.ttsButton, mouseX, mouseY)
                || this.isButtonHovered(this.langButton, mouseX, mouseY);
     }
@@ -599,6 +735,15 @@ public class AIChatScreen extends Screen {
         this.onClose();
     }
 
+    private void regenerateLastChat() {
+        if (!this.manager.hasUserHistory() || this.getMinecraft().player == null) {
+            return;
+        }
+        ChatClientInfo clientInfo = ChatClientInfo.fromMaid(this.maid);
+        PacketDistributor.sendToServer(new RegenerateUserChatPacket(this.maid.getId(), clientInfo));
+        this.onClose();
+    }
+
     private void renderPopup(GuiGraphics graphics, int mouseX, int mouseY) {
         if (this.popupGeometry == null || this.popupGeometry.entries().isEmpty()) {
             return;
@@ -610,17 +755,23 @@ public class AIChatScreen extends Screen {
         int y = this.popupGeometry.y();
         int width = this.popupGeometry.width();
         int height = this.popupGeometry.height();
+        int tabBarHeight = this.popupGeometry.tabBarHeight();
+        int listY = this.popupGeometry.listY();
         int visible = this.popupGeometry.visibleCount();
         int endIndex = Math.min(entries.size(), this.popupScrollOffset + visible);
 
         // 背景
         graphics.fill(x, y, x + width, y + height, 0xF0101010);
 
+        if (tabBarHeight > 0) {
+            this.renderLLMPopupTabs(graphics, x, y, width, tabBarHeight, mouseX, mouseY);
+        }
+
         // 渲染每个条目
         for (int i = this.popupScrollOffset; i < endIndex; i++) {
             PopupEntry entry = entries.get(i);
             int renderIndex = i - this.popupScrollOffset;
-            int top = y + renderIndex * POPUP_ROW_HEIGHT;
+            int top = listY + renderIndex * POPUP_ROW_HEIGHT;
             boolean hover = x <= mouseX && mouseX < x + width && top <= mouseY && mouseY < top + POPUP_ROW_HEIGHT;
 
             // 如果是分组标题
@@ -645,11 +796,48 @@ public class AIChatScreen extends Screen {
         // 渲染滚动条
         if (entries.size() > visible) {
             int barX = x + width - 4;
-            int thumbHeight = Math.max(10, visible * visible * POPUP_ROW_HEIGHT / entries.size());
+            int listHeight = visible * POPUP_ROW_HEIGHT;
+            int thumbHeight = Math.max(10, visible * listHeight / entries.size());
             int scrollRange = Math.max(1, entries.size() - visible);
-            int thumbOffset = (height - thumbHeight) * this.popupScrollOffset / scrollRange;
-            graphics.fill(barX - 1, y + thumbOffset + 1, barX + 2, y + thumbOffset + thumbHeight - 1, 0xFF55ff55);
+            int thumbOffset = (listHeight - thumbHeight) * this.popupScrollOffset / scrollRange;
+            graphics.fill(barX - 1, listY + thumbOffset + 1, barX + 2, listY + thumbOffset + thumbHeight - 1, 0xFF55ff55);
         }
+    }
+
+    private void renderLLMPopupTabs(GuiGraphics graphics, int x, int y, int width, int tabHeight, int mouseX, int mouseY) {
+        LLMPopupTab[] tabs = LLMPopupTab.values();
+        int tabCount = tabs.length;
+        for (int i = 0; i < tabCount; i++) {
+            LLMPopupTab tab = tabs[i];
+            int tabLeft = x + width * i / tabCount;
+            int tabRight = (i == tabCount - 1) ? (x + width) : (x + width * (i + 1) / tabCount);
+            this.renderPopupTabButton(graphics, tabLeft, y, tabRight - tabLeft, tabHeight,
+                    this.getLLMPopupTabLabel(tab), this.llmPopupTab == tab, mouseX, mouseY);
+        }
+        graphics.fill(x, y + tabHeight - 1, x + width, y + tabHeight, 0x44FFFFFF);
+    }
+
+    private Component getLLMPopupTabLabel(LLMPopupTab tab) {
+        return switch (tab) {
+            case MAIN -> Component.translatable("ai.touhou_little_maid.chat.popup.tab.main");
+            case FALLBACK -> Component.translatable("ai.touhou_little_maid.chat.popup.tab.fallback");
+            case WEB_SEARCH -> Component.translatable("ai.touhou_little_maid.chat.popup.tab.web_search");
+        };
+    }
+
+    private void renderPopupTabButton(GuiGraphics graphics, int x, int y, int w, int h,
+                                      Component label, boolean active, int mouseX, int mouseY) {
+        boolean hover = x <= mouseX && mouseX < x + w && y <= mouseY && mouseY < y + h;
+        if (active) {
+            graphics.fill(x, y, x + w, y + h - 1, 0x2255FF55);
+            graphics.fill(x + 2, y + h - 2, x + w - 2, y + h - 1, 0xFF55FF55);
+        } else if (hover) {
+            graphics.fill(x, y, x + w, y + h - 1, 0xFF2E2E2E);
+        }
+        int color = active ? 0xFF55FF55 : hover ? 0xFFF3EFE0 : 0xFF989898;
+        String text = this.trimToWidth(label.getString(), w - 8);
+        int textX = x + (w - this.font.width(text)) / 2;
+        graphics.drawString(this.font, text, textX, y + 4, color, false);
     }
 
     private void drawPopupText(GuiGraphics graphics, String text, int x, int y, int maxWidth, int color) {
@@ -664,9 +852,20 @@ public class AIChatScreen extends Screen {
         List<PopupEntry> entries = this.popupGeometry.entries();
 
         int x = this.popupGeometry.x();
-        int y = this.popupGeometry.y();
         int w = this.popupGeometry.width();
+        int listY = this.popupGeometry.listY();
         int visibleCount = this.popupGeometry.visibleCount();
+
+        if (this.popupGeometry.tabBarHeight() > 0 && mouseY < listY) {
+            LLMPopupTab[] tabs = LLMPopupTab.values();
+            int tabIndex = Math.min(tabs.length - 1, Math.max(0, (int) ((mouseX - x) * tabs.length / w)));
+            LLMPopupTab clickedTab = tabs[tabIndex];
+            if (this.llmPopupTab != clickedTab) {
+                this.llmPopupTab = clickedTab;
+                this.refreshSelectorButtons();
+            }
+            return true;
+        }
 
         // 如果点击的是右侧滚动条，跳过
         if (entries.size() > visibleCount) {
@@ -677,7 +876,7 @@ public class AIChatScreen extends Screen {
         }
 
         // 如果点击的索引超出范围，跳过
-        int index = this.popupScrollOffset + (int) ((mouseY - y) / POPUP_ROW_HEIGHT);
+        int index = this.popupScrollOffset + (int) ((mouseY - listY) / POPUP_ROW_HEIGHT);
         if (index < 0 || index >= entries.size()) {
             return true;
         }
@@ -702,11 +901,12 @@ public class AIChatScreen extends Screen {
             return null;
         }
 
+        int tabBarHeight = type == PopupType.LLM ? POPUP_TAB_HEIGHT : 0;
         int popupMaxVisible = this.getPopupMaxVisible();
         int visible = Math.min(popupMaxVisible, entries.size());
 
         int width = this.getPopupWidth(type, anchor, entries);
-        int height = visible * POPUP_ROW_HEIGHT;
+        int height = tabBarHeight + visible * POPUP_ROW_HEIGHT;
 
         int x = anchor.getX() + anchor.getWidth() - width;
         int y = anchor.getY() - height - 4;
@@ -721,7 +921,7 @@ public class AIChatScreen extends Screen {
         if (y < 8) {
             y = 8;
         }
-        return new PopupGeometry(x, y, width, visible, entries);
+        return new PopupGeometry(x, y, width, tabBarHeight, visible, entries);
     }
 
     private int getPopupWidth(PopupType type, FlatColorButton anchor, List<PopupEntry> entries) {
@@ -733,6 +933,15 @@ public class AIChatScreen extends Screen {
         }
         int minWidth = type == PopupType.LANGUAGE ? 96 : 150;
         int maxWidth = type == PopupType.LANGUAGE ? 152 : 220;
+        if (type == PopupType.LLM) {
+            LLMPopupTab[] tabs = LLMPopupTab.values();
+            int maxTabLabelWidth = 0;
+            for (LLMPopupTab tab : tabs) {
+                maxTabLabelWidth = Math.max(maxTabLabelWidth, this.font.width(this.getLLMPopupTabLabel(tab)));
+            }
+            minWidth = Math.max(minWidth, (maxTabLabelWidth + 10) * tabs.length);
+            maxWidth = Math.max(maxWidth, minWidth);
+        }
         return Math.max(minWidth, Math.min(maxWidth, contentWidth));
     }
 
@@ -787,9 +996,13 @@ public class AIChatScreen extends Screen {
      * <p>
      * 提供一个方法用于渲染、或判断鼠标是否在范围内。
      */
-    private record PopupGeometry(int x, int y, int width, int visibleCount, List<PopupEntry> entries) {
+    private record PopupGeometry(int x, int y, int width, int tabBarHeight, int visibleCount, List<PopupEntry> entries) {
+        private int listY() {
+            return this.y + this.tabBarHeight;
+        }
+
         private int height() {
-            return this.visibleCount * POPUP_ROW_HEIGHT;
+            return this.tabBarHeight + this.visibleCount * POPUP_ROW_HEIGHT;
         }
 
         private int totalCount() {
@@ -814,7 +1027,14 @@ public class AIChatScreen extends Screen {
      */
     private enum PopupType {
         LLM,
+        SELF_TALK,
         TTS,
         LANGUAGE
+    }
+
+    private enum LLMPopupTab {
+        MAIN,
+        FALLBACK,
+        WEB_SEARCH
     }
 }

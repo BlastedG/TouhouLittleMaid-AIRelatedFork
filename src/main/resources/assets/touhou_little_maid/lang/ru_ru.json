@@ -99,6 +99,8 @@
   "ai.touhou_little_maid.chat.tool_call.query_minecraft_wiki": "Запрос Minecraft вики для \"%s\"",
   "ai.touhou_little_maid.chat.tool_call.query_minecraft_wiki.formulating.1": "Просматриваю гримуар... подожди, я имею в виду Wiki",
   "ai.touhou_little_maid.chat.tool_call.query_minecraft_wiki.formulating.2": "Заметки организованы! Думаю, как объяснить вам...",
+  "ai.touhou_little_maid.chat.tool_call.web_search": "Поиск в интернете: \"%s\"",
+  "ai.touhou_little_maid.chat.tool_call.web_search.formulating": "Поиск завершён! Думаю, как объяснить вам...",
   "ai.touhou_little_maid.chat.tool_call.switch_follow_state.yes": "Переключиться на \"Следовать\"",
   "ai.touhou_little_maid.chat.tool_call.switch_follow_state.no": "Переключиться на \"Остаться\"",
   "ai.touhou_little_maid.chat.tool_call.switch_schedule.day": "Переключить расписание на день",

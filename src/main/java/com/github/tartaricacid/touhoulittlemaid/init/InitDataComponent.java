@@ -85,6 +85,48 @@ public class InitDataComponent {
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8)
                     .build());
 
+    public static final String KAPPA_COMPASS_WAYPOINT_MODE_NAME = "kappa_compass_waypoint_mode";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> KAPPA_COMPASS_WAYPOINT_MODE =
+            DATA_COMPONENTS.register(KAPPA_COMPASS_WAYPOINT_MODE_NAME, () -> DataComponentType.<Boolean>builder()
+                    .persistent(Codec.BOOL)
+                    .networkSynchronized(ByteBufCodecs.BOOL)
+                    .build());
+
+    public static final String KAPPA_COMPASS_WAYPOINTS_NAME = "kappa_compass_waypoints";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<BlockPos>>> KAPPA_COMPASS_WAYPOINTS =
+            DATA_COMPONENTS.register(KAPPA_COMPASS_WAYPOINTS_NAME, () -> DataComponentType.<List<BlockPos>>builder()
+                    .persistent(BlockPos.CODEC.listOf())
+                    .networkSynchronized(BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()))
+                    .build());
+
+    public static final String KAPPA_COMPASS_WAYPOINT_RANDOM_NAME = "kappa_compass_waypoint_random";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> KAPPA_COMPASS_WAYPOINT_RANDOM =
+            DATA_COMPONENTS.register(KAPPA_COMPASS_WAYPOINT_RANDOM_NAME, () -> DataComponentType.<Boolean>builder()
+                    .persistent(Codec.BOOL)
+                    .networkSynchronized(ByteBufCodecs.BOOL)
+                    .build());
+
+    public static final String KAPPA_COMPASS_WAYPOINT_DWELL_NAME = "kappa_compass_waypoint_dwell";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> KAPPA_COMPASS_WAYPOINT_DWELL =
+            DATA_COMPONENTS.register(KAPPA_COMPASS_WAYPOINT_DWELL_NAME, () -> DataComponentType.<Integer>builder()
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT)
+                    .build());
+
+    public static final String WIRELESS_IO_ACTIVE_CHANNEL_NAME = "wireless_io_active_channel";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> WIRELESS_IO_ACTIVE_CHANNEL =
+            DATA_COMPONENTS.register(WIRELESS_IO_ACTIVE_CHANNEL_NAME, () -> DataComponentType.<Integer>builder()
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT)
+                    .build());
+
+    public static final String WIRELESS_IO_CHANNELS_NAME = "wireless_io_channels";
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<CompoundTag>> WIRELESS_IO_CHANNELS =
+            DATA_COMPONENTS.register(WIRELESS_IO_CHANNELS_NAME, () -> DataComponentType.<CompoundTag>builder()
+                    .persistent(CompoundTag.CODEC)
+                    .networkSynchronized(ByteBufCodecs.COMPOUND_TAG)
+                    .build());
+
     public static final String FILTER_MODE_NAME = "item_filter_mode";
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> FILTER_MODE =
             DATA_COMPONENTS.register(FILTER_MODE_NAME, () -> DataComponentType.<Boolean>builder()

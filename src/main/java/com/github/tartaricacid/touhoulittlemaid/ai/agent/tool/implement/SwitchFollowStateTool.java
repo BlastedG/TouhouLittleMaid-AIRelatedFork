@@ -16,11 +16,7 @@ import net.minecraft.network.chat.Component;
 public class SwitchFollowStateTool implements ITool<SwitchFollowStateTool.Result> {
     public static final String TOOL_ID = "switch_follow_state";
 
-    private static final String TOOL_DESC = """
-            Use this when the user wants to start you following or stop here.
-            Set follow=true to following the user, set follow=false to stop following.
-            Do not use this to make the maid sit down.
-            """.trim();
+    private static final String TOOL_DESC = "Start (follow=true) or stop (follow=false) following the owner. Not for sitting.";
 
     private static final String FOLLOW_PARAM_ID = "follow";
 
@@ -69,7 +65,7 @@ public class SwitchFollowStateTool implements ITool<SwitchFollowStateTool.Result
         }
         maid.getSchedulePos().setHomeModeEnable(maid, maid.blockPosition());
         maid.setHomeModeEnable(true);
-        return callback.addToolResult("Flow mode disabled", toolId);
+        return callback.addToolResult("Follow mode disabled", toolId);
     }
 
     @Override

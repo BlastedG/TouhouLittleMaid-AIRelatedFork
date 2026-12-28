@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.ai.goal.MaidTemptGoal;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SyncDataPackage;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidSquadPackage;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
 import net.minecraft.world.entity.ai.goal.TemptGoal;
@@ -49,6 +50,7 @@ public class EntityJoinWorldEvent {
             PowerAttachment power = player.getData(POWER_NUM);
             MaidNumAttachment maidNum = player.getData(InitDataAttachment.MAID_NUM);
             PacketDistributor.sendToPlayer(player, new SyncDataPackage(power.get(), maidNum.get()));
+            SyncMaidSquadPackage.sendTo(player);
         }
     }
 }

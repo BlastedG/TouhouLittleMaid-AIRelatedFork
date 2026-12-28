@@ -90,6 +90,10 @@ public class MaidGameRecordManager {
         } else {
             maid.playSound(InitSounds.GAME_LOST.get(), 1, 1);
         }
+        if (!maid.level.isClientSide) {
+            maid.getAiChatManager().getEpisodicEventManager().onBoardGameFinished(isWin);
+            maid.getAiChatManager().getSelfTalkManager().onBoardGameFinished(isWin);
+        }
     }
 
     public void resetStatue() {

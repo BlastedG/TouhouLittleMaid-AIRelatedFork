@@ -12,10 +12,10 @@ public class ObjectParameter extends Parameter {
     private String type = "object";
 
     @SerializedName("properties")
-    private Map<String, Parameter> properties = Maps.newHashMap();
+    private Map<String, Parameter> properties = Maps.newLinkedHashMap();
 
     @SerializedName("required")
-    private List<String> required = Lists.newArrayList();
+    private List<String> required = null;
 
     private ObjectParameter() {
     }
@@ -27,7 +27,7 @@ public class ObjectParameter extends Parameter {
     public ObjectParameter addProperties(String name, Parameter parameter, boolean required) {
         this.properties.put(name, parameter);
         if (required) {
-            this.required.add(name);
+            addRequired(name);
         }
         return this;
     }
@@ -37,6 +37,9 @@ public class ObjectParameter extends Parameter {
     }
 
     public ObjectParameter addRequired(String name) {
+        if (this.required == null) {
+            this.required = Lists.newArrayList();
+        }
         this.required.add(name);
         return this;
     }

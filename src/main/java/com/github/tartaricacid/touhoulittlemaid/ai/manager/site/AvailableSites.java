@@ -101,6 +101,28 @@ public class AvailableSites {
         saveSTTSites(root);
     }
 
+    /**
+     * 只写入本机的 LLM 站点配置，不触碰 TTS / STT。
+     * <p>
+     * 用于 {@code client_side} 站点（例如 Player2）的本地编辑：这类站点由玩家自己的电脑执行请求，
+     * 因此其地址、密钥等配置属于玩家本机，不应写回服务端，也不需要 OP 权限。
+     */
+    public static void saveLLMSitesOnly() {
+        Path root = createFolder();
+        saveLLMSites(root);
+    }
+
+    /**
+     * 只写入本机的 TTS 站点配置，不触碰 LLM / STT。
+     * <p>
+     * 用于 {@code client_side} 站点的本地编辑：这类站点由玩家本机合成语音，
+     * 其地址等配置属于玩家本机，不应写回服务端，也不需要 OP 权限。
+     */
+    public static void saveTTSSitesOnly() {
+        Path root = createFolder();
+        saveTTSSites(root);
+    }
+
     private static void saveLLMSites(Path root) {
         Path llmConfig = root.resolve("llm.json");
 

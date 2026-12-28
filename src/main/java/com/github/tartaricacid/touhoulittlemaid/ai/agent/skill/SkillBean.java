@@ -1,5 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.agent.skill;
 
+import com.google.common.collect.Maps;
+
 import javax.annotation.Nullable;
 import java.util.Map;
 
@@ -36,7 +38,18 @@ public class SkillBean {
         return metadata;
     }
 
+    @SuppressWarnings("rawtypes")
     public void setMetadata(@Nullable Map<String, String> metadata) {
-        this.metadata = metadata;
+        if (metadata == null) {
+            this.metadata = null;
+            return;
+        }
+        Map<String, String> coerced = Maps.newLinkedHashMap();
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>) metadata).entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                coerced.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+            }
+        }
+        this.metadata = coerced;
     }
 }

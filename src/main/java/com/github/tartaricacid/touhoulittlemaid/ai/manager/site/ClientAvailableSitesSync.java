@@ -19,7 +19,7 @@ public class ClientAvailableSitesSync {
         Map<String, Map<String, String>> llmSnapshot = Maps.newLinkedHashMap();
         for (String key : llmSites.keySet()) {
             LLMSite llmSite = llmSites.get(key);
-            if (!llmSite.enabled()) {
+            if (!llmSite.enabled() && !llmSite.clientSide()) {
                 continue;
             }
             if (llmSite instanceof SupportModelSelect select) {
@@ -32,7 +32,7 @@ public class ClientAvailableSitesSync {
         Map<String, Map<String, String>> ttsSnapshot = Maps.newLinkedHashMap();
         for (String key : ttsSites.keySet()) {
             TTSSite ttsSite = ttsSites.get(key);
-            if (!ttsSite.enabled()) {
+            if (!ttsSite.enabled() && !ttsSite.clientSide()) {
                 continue;
             }
             if (ttsSite instanceof SupportModelSelect select) {
@@ -85,16 +85,49 @@ public class ClientAvailableSitesSync {
     }
 
     public static Map<String, Map<String, String>> getClientLLMSites() {
-        return CLIENT_LLM_SITES;
+        Map<String, Map<String, String>> resolved = Maps.newLinkedHashMap();
+        CLIENT_LLM_SITES.forEach((id, syncedModels) -> {
+            LLMSite localSite = AvailableSites.getLLMSite(id);
+            if (localSite != null && localSite.clientSide()) {
+                if (!localSite.enabled()) {
+                    return;
+                }
+                if (localSite instanceof SupportModelSelect select) {
+                    resolved.put(id, copyModelMap(select.models()));
+                } else {
+                    resolved.put(id, Collections.emptyMap());
+                }
+                return;
+            }
+            resolved.put(id, syncedModels);
+        });
+        return Collections.unmodifiableMap(resolved);
     }
 
     public static Map<String, Map<String, String>> getClientTTSSites() {
-        return CLIENT_TTS_SITES;
+        Map<String, Map<String, String>> resolved = Maps.newLinkedHashMap();
+        CLIENT_TTS_SITES.forEach((id, syncedModels) -> {
+            TTSSite localSite = AvailableSites.getTTSSite(id);
+            if (localSite != null && localSite.clientSide()) {
+                if (!localSite.enabled()) {
+                    return;
+                }
+                if (localSite instanceof SupportModelSelect select) {
+                    resolved.put(id, copyModelMap(select.models()));
+                } else {
+                    resolved.put(id, Collections.emptyMap());
+                }
+                return;
+            }
+            resolved.put(id, syncedModels);
+        });
+        return Collections.unmodifiableMap(resolved);
     }
 
     public static String getLLMModelName(String site, String modelId) {
-        if (CLIENT_LLM_SITES.containsKey(site)) {
-            Map<String, String> models = CLIENT_LLM_SITES.get(site);
+        Map<String, Map<String, String>> llmSites = getClientLLMSites();
+        if (llmSites.containsKey(site)) {
+            Map<String, String> models = llmSites.get(site);
             if (models.containsKey(modelId)) {
                 return models.get(modelId);
             }
@@ -103,8 +136,9 @@ public class ClientAvailableSitesSync {
     }
 
     public static String getTTSModelName(String site, String modelId) {
-        if (CLIENT_TTS_SITES.containsKey(site)) {
-            Map<String, String> models = CLIENT_TTS_SITES.get(site);
+        Map<String, Map<String, String>> ttsSites = getClientTTSSites();
+        if (ttsSites.containsKey(site)) {
+            Map<String, String> models = ttsSites.get(site);
             if (models.containsKey(modelId)) {
                 return models.get(modelId);
             }

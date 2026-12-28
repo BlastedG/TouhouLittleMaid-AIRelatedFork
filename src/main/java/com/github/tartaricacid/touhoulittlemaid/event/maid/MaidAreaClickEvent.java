@@ -22,8 +22,8 @@ public class MaidAreaClickEvent {
         if (player.getMainHandItem().is(Items.COMPASS) && player instanceof ServerPlayer serverPlayer) {
             if (!maid.level.isClientSide) {
                 SchedulePos schedulePos = maid.getSchedulePos();
-                if (!schedulePos.getWorkPos().equals(BlockPos.ZERO)) {
-                    PacketDistributor.sendToPlayer(serverPlayer,new SyncMaidAreaPackage(maid.getId(), schedulePos));
+                if (!schedulePos.getWorkPos().equals(BlockPos.ZERO) || schedulePos.hasWaypoints()) {
+                    PacketDistributor.sendToPlayer(serverPlayer, new SyncMaidAreaPackage(maid.getId(), schedulePos));
                 }
             }
             event.setCanceled(true);

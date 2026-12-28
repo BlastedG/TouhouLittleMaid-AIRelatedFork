@@ -21,11 +21,22 @@ public class LLMSiteButton extends Button {
     private final LLMSite site;
     private final AIChatSettingsLLMSiteScreen parent;
 
+    /**
+     * 该站点当前是否可被这名玩家编辑。
+     * <p>
+     * 客户端侧站点（例如 Player2）由玩家本机执行请求，配置属于玩家自己，因此始终可改；
+     * 服务端站点只有具备 OP 权限的玩家能改。
+     */
+    private final boolean canEdit;
+    private final boolean canDelete;
+
     public LLMSiteButton(LLMSite site, AIChatSettingsLLMSiteScreen parent, int x, int y, int width) {
         super(x, y, width, 24, Component.empty(), b -> {
         }, DEFAULT_NARRATION);
         this.site = site;
         this.parent = parent;
+        this.canEdit = site.clientSide() || !parent.hasInsufficientPermissions();
+        this.canDelete = !parent.hasInsufficientPermissions();
 
         // 语言文件
         String nameKey = this.site.getNameKey();
@@ -48,22 +59,37 @@ public class LLMSiteButton extends Button {
         RenderSystem.enableBlend();
         // 站点图标（左侧）
         graphics.blit(this.site.icon(), this.getX() + 6, this.getY() + 4, 0, 0, 16, 16, 16, 16);
-        // 启用按钮（右侧）
-        graphics.blit(MISC, this.getX() + this.width - 68, this.getY() + 4, this.site.enabled() ? 16 : 0, 0, 16, 16);
-        // 编辑按钮（右侧）
-        graphics.blit(MISC, this.getX() + this.width - 46, this.getY() + 4, 16, 16, 16, 16);
-        // 删除按钮（最右侧）
-        graphics.blit(MISC, this.getX() + this.width - 24, this.getY() + 4, 0, 16, 16, 16);
+        if (this.canEdit) {
+            // 启用按钮（右侧）
+            graphics.blit(MISC, this.getX() + this.width - 68, this.getY() + 4, this.site.enabled() ? 16 : 0, 0, 16, 16);
+            // 编辑按钮（右侧）
+            graphics.blit(MISC, this.getX() + this.width - 46, this.getY() + 4, 16, 16, 16, 16);
+            if (this.canDelete) {
+                // 删除按钮（最右侧）
+                graphics.blit(MISC, this.getX() + this.width - 24, this.getY() + 4, 0, 16, 16, 16);
+            }
+        }
         RenderSystem.disableBlend();
     }
 
     @Override
     public void onClick(double mouseX, double mouseY) {
+        // 服务端站点对无权限玩家只读：操作会被服务端静默忽略，不如直接不响应
+        if (!this.canEdit) {
+            return;
+        }
         int right = this.getX() + this.width;
 
         // 启用按钮
         if (right - 72 <= mouseX && mouseX <= right - 48) {
-            PacketDistributor.sendToServer(SaveLLMSitePacket.toggle(site.id(), !site.enabled()));
+            if (this.site.clientSide()) {
+                // 客户端站点由玩家本机执行请求，开关属于本机配置，直接本地保存
+                this.site.setEnabled(!this.site.enabled());
+                this.parent.saveLocalLLMSite(this.site);
+                this.parent.refreshList();
+            } else {
+                PacketDistributor.sendToServer(SaveLLMSitePacket.toggle(site.id(), !site.enabled()));
+            }
             return;
         }
 
@@ -74,7 +100,7 @@ public class LLMSiteButton extends Button {
         }
 
         // 删除按钮（二次确认）
-        if (right - 28 <= mouseX && mouseX <= right - 4) {
+        if (this.canDelete && right - 28 <= mouseX && mouseX <= right - 4) {
             Minecraft mc = Minecraft.getInstance();
             Component title = Component.translatable("ai.touhou_little_maid.chat.settings.hub.delete_confirm", this.getMessage());
             mc.setScreen(new ConfirmScreen(yes -> {

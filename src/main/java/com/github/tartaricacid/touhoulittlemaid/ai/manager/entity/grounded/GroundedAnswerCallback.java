@@ -84,7 +84,7 @@ public class GroundedAnswerCallback extends LLMCallback {
         return msg;
     }
 
-    private static String resolveUserQuestion(MaidAIChatManager manager) {
+    public static String resolveUserQuestion(MaidAIChatManager manager) {
         String latestUser = StringUtils.EMPTY;
         List<LLMMessage> contextMessages = Lists.newArrayList();
 

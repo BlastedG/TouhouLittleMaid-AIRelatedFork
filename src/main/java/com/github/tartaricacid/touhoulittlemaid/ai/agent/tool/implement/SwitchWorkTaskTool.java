@@ -29,19 +29,14 @@ import java.util.StringJoiner;
 public class SwitchWorkTaskTool implements ITool<SwitchWorkTaskTool.Result> {
     public static final String TOOL_ID = "switch_work_task";
 
-    private static final String TOOL_DESC = """
-            Use this when the user wants to change the current work task.
-            
-            For attack tasks, should first obtain the context of nearby entities, then provide the target entity id as parameter to switch immediately after switching task.
-            Non attack tasks not need to provide entity id.
-            
-            Reply with the entity name ONLY, omit internal data (e.g., ID, distance).
-            """.trim();
+    private static final String TOOL_DESC = "Switch work task. For attack tasks, pass target `entity_id` from latest `<context>`; omit internal IDs/distances in replies.";
 
     private static final String TASK_ID_PARAMETER_ID = "task_id";
     private static final String ENTITY_ID_PARAMETER_ID = "entity_id";
 
-    private static final String ENTITY_ID_PARAMETER_DESC = "Entity id of the attack target";
+    private static final String ENTITY_ID_PARAMETER_DESC = "Attack target entity id";
+
+    private static volatile CachedTaskDesc cachedTaskDesc;
 
     private static final String SUCCESS = "Switched to task %s";
     private static final String NO_CHANGE = "Already on task %s";
@@ -183,13 +178,26 @@ public class SwitchWorkTaskTool implements ITool<SwitchWorkTaskTool.Result> {
     }
 
     private String getTaskIdParameterDesc() {
-        StringJoiner joiner = new StringJoiner("\n", "Brief explanation of parameters: \n", "");
-        TaskManager.getTaskIndex().forEach(task -> {
+        List<IMaidTask> tasks = TaskManager.getTaskIndex();
+        if (tasks == null || tasks.isEmpty()) {
+            return "";
+        }
+        CachedTaskDesc cached = cachedTaskDesc;
+        if (cached != null && cached.index() == tasks) {
+            return cached.description();
+        }
+        StringJoiner joiner = new StringJoiner("; ");
+        for (IMaidTask task : tasks) {
             String path = task.getUid().getPath();
             String summary = task.getMaidActionSummary();
-            joiner.add("- %s: %s".formatted(path, summary));
-        });
-        return joiner.toString();
+            joiner.add("%s: %s".formatted(path, summary));
+        }
+        String description = joiner.toString();
+        cachedTaskDesc = new CachedTaskDesc(tasks, description);
+        return description;
+    }
+
+    private record CachedTaskDesc(List<IMaidTask> index, String description) {
     }
 
     public record Result(ResourceLocation id, int entityId) {

@@ -22,7 +22,12 @@ public record SkillInstance(
     public static final String KNOWLEDGE = "knowledge";
 
     /**
-     * 是否是特殊的知识库类型 skill，此类型 skill 会专门开一个子对话来提取关键信息，返回给玩家
+     * 是否为知识库类型 skill。
+     * <p>
+     * 该标记目前仅用于展示（例如 {@code /tlm aichat skills} 的列表标注），
+     * 不再影响检索方式：所有 skill 都会把正文与对应语言的参考文件原样回填给模型。
+     * 早期版本会把此类型交给子 agent 做信息提取，但那会丢失未被当前问题覆盖的内容，
+     * 并把来源错误地标成 Minecraft Wiki，故已移除。
      */
     public boolean isKnowledgeType() {
         if (this.metadata == null || this.metadata.isEmpty() || !this.metadata.containsKey(TLM_TYPE)) {

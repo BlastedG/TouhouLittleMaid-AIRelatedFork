@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.event;
 
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.data.MaidNumAttachment;
+import com.github.tartaricacid.touhoulittlemaid.data.MaidSquadAttachment;
 import com.github.tartaricacid.touhoulittlemaid.data.PowerAttachment;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.damagesource.DamageSource;
@@ -14,6 +15,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.MAID_NUM;
+import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.MAID_SQUAD;
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.POWER_NUM;
 
 @EventBusSubscriber
@@ -39,10 +41,12 @@ public class EntityDeathEvent {
 
         PowerAttachment power = oldEntity.getData(POWER_NUM);
         MaidNumAttachment maidNum = oldEntity.getData(MAID_NUM);
+        MaidSquadAttachment squad = oldEntity.getData(MAID_SQUAD);
         if (wasDeath && !isKeep) {
             power.min(MiscConfig.PLAYER_DEATH_LOSS_POWER_POINT.get().floatValue());
         }
         newEntity.setData(POWER_NUM, power);
         newEntity.setData(MAID_NUM, maidNum);
+        newEntity.setData(MAID_SQUAD, squad);
     }
 }

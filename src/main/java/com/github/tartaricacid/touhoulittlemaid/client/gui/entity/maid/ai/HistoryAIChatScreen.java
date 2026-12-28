@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai;
 
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.ChatClientInfo;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.UserPromptContexts;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.response.ResponseChat;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMMessage;
@@ -9,6 +10,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.FlatCol
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.HistoryChatWidget;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ai.ClearMaidAIDataPacket;
+import com.github.tartaricacid.touhoulittlemaid.network.message.ai.RegenerateUserChatPacket;
 import com.google.common.collect.Lists;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -125,6 +127,16 @@ public class HistoryAIChatScreen extends Screen {
     }
 
     private void addButtons() {
+        MutableComponent regenerateName = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.regenerate_chat");
+        FlatColorButton regenerateButton = this.addRenderableWidget(new FlatColorButton(
+                this.getRightColumnLeft(), this.getRegenerateButtonY(), SUMMARY_WIDTH, BUTTON_HEIGHT,
+                regenerateName, button -> this.regenerateLastChat()));
+        regenerateButton.active = this.maid.getAiChatManager().hasUserHistory();
+
+        MutableComponent memoriesName = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.memory_journal");
+        this.addRenderableWidget(new FlatColorButton(this.getRightColumnLeft(), this.getMemoriesButtonY(), SUMMARY_WIDTH, BUTTON_HEIGHT,
+                memoriesName, button -> this.getMinecraft().setScreen(new MemoryJournalScreen(this, this.maid))));
+
         MutableComponent clearName = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.clear_history_chat");
         MutableComponent clearMsg = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.clear_history_chat.confirm");
         this.addRenderableWidget(new FlatColorButton(this.getRightColumnLeft(), this.getClearButtonY(), SUMMARY_WIDTH, BUTTON_HEIGHT, clearName, button -> {
@@ -142,6 +154,15 @@ public class HistoryAIChatScreen extends Screen {
         }));
         this.addRenderableWidget(new FlatColorButton(this.getRightColumnLeft(), this.getBackButtonY(), SUMMARY_WIDTH, BUTTON_HEIGHT,
                 CommonComponents.GUI_BACK, button -> this.onClose()));
+    }
+
+    private void regenerateLastChat() {
+        if (!this.maid.getAiChatManager().hasUserHistory()) {
+            return;
+        }
+        ChatClientInfo clientInfo = ChatClientInfo.fromMaid(this.maid);
+        PacketDistributor.sendToServer(new RegenerateUserChatPacket(this.maid.getId(), clientInfo));
+        this.getMinecraft().setScreen(null);
     }
 
     private int addHistoryWidget(LLMMessage message, int posX) {
@@ -322,15 +343,23 @@ public class HistoryAIChatScreen extends Screen {
     }
 
     private int getSummaryPanelHeight() {
-        return Math.max(SUMMARY_MIN_HEIGHT, this.getClearButtonY() - SUMMARY_BUTTON_GAP - this.summaryTop);
+        return Math.max(SUMMARY_MIN_HEIGHT, this.getRegenerateButtonY() - SUMMARY_BUTTON_GAP - this.summaryTop);
     }
 
     private int getRightColumnLeft() {
         return this.posX + 150;
     }
 
+    private int getRegenerateButtonY() {
+        return this.getMemoriesButtonY() - BUTTON_GAP - BUTTON_HEIGHT;
+    }
+
+    private int getMemoriesButtonY() {
+        return this.getClearButtonY() - BUTTON_GAP - BUTTON_HEIGHT;
+    }
+
     private int getClearButtonY() {
-        return this.height - RIGHT_COLUMN_BOTTOM_MARGIN - BUTTON_HEIGHT * 2 - BUTTON_GAP;
+        return this.getBackButtonY() - BUTTON_GAP - BUTTON_HEIGHT;
     }
 
     private int getBackButtonY() {

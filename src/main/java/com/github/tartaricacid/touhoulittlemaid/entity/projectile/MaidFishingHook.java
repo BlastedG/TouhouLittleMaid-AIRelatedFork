@@ -3,6 +3,9 @@ package com.github.tartaricacid.touhoulittlemaid.entity.projectile;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidFishedEvent;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.BondPerk;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.FavorabilityManager;
+import com.github.tartaricacid.touhoulittlemaid.entity.favorability.MaidMood;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFishing;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
@@ -334,11 +337,16 @@ public class MaidFishingHook extends Projectile {
     protected void onNibble(ServerLevel level) {
         // 咬钩时间到了，收杆
         EntityMaid maid = getMaidOwner();
-        int retrieveTime = Mth.nextInt(this.random, 2, 10);
-        // TODO：收杆应该有成功率，应该和好感度挂钩
+        int maxDelay = maid != null ? Math.max(4, 10 - maid.getFavorabilityManager().getLevel() * 2) : 10;
+        int retrieveTime = Mth.nextInt(this.random, 2, maxDelay);
         if (this.nibble <= retrieveTime && maid != null) {
             ItemStack rodItem = maid.getMainHandItem();
             int rodDamage = this.retrieve(rodItem);
+            if (rodDamage > 0
+                && maid.getFavorabilityManager().hasPerk(BondPerk.MASTER_ANGLER)
+                && this.random.nextFloat() < 0.35F) {
+                rodDamage = 0;
+            }
             this.hurtRod(maid, rodItem, rodDamage);
             maid.swing(InteractionHand.MAIN_HAND);
             level.playSound(null, maid.getX(), maid.getY(), maid.getZ(), SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL, 1.0F, 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F));
@@ -355,15 +363,23 @@ public class MaidFishingHook extends Projectile {
             // 如果是咬钩时间
             if (this.nibble > 0 && server != null) {
                 ServerLevel serverLevel = (ServerLevel) this.level;
+                FavorabilityManager favorability = maid.getFavorabilityManager();
+                boolean masterAngler = favorability.hasPerk(BondPerk.MASTER_ANGLER);
+                float bondLuck = favorability.getLevel() * 0.5F
+                                 + (favorability.getMood() == MaidMood.RADIANT ? 1.0F : 0.0F)
+                                 + (masterAngler ? 2.0F : 0.0F);
                 LootParams lootParams = new LootParams.Builder(serverLevel)
                         .withParameter(LootContextParams.ORIGIN, this.position())
                         .withParameter(LootContextParams.TOOL, stack)
                         .withParameter(LootContextParams.THIS_ENTITY, this)
                         .withParameter(LootContextParams.ATTACKING_ENTITY, maid)
-                        .withLuck(this.luck + maid.getLuck())
+                        .withLuck(this.luck + maid.getLuck() + bondLuck)
                         .create(LootContextParamSets.FISHING);
 
                 List<ItemStack> randomItems = this.getLoot(server, lootParams);
+                if (masterAngler && this.random.nextFloat() < 0.20F) {
+                    randomItems.addAll(this.getLoot(server, lootParams));
+                }
                 // 添加额外的物品
                 this.addExtraLoot(randomItems);
 

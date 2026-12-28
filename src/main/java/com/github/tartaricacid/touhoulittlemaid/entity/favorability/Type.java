@@ -19,6 +19,9 @@ public class Type {
     // 女仆偷吃方块食物增加的好感度
     public static final Type STEAL_EDIBLE_BLOCK = new Type("StealEdibleBlock", 1, 3 * 60 * 20);
 
+    public static final Type BOSS_VICTORY = new Type("BossVictory", 6, 6000);
+    public static final Type CHAT_CARE = new Type("ChatCare", 1, 6000);
+
     public static final Type DEATH = new Type("Death", -2, 12000);
 
     private final String typeName;

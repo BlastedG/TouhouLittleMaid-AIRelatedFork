@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.ITool;
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.BanterCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.LLMCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.function.schema.parameter.BoolParameter;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.function.schema.parameter.ObjectParameter;
@@ -14,11 +15,7 @@ import net.minecraft.network.chat.Component;
 public class SwitchSitTool implements ITool<SwitchSitTool.Result> {
     public static final String TOOL_ID = "switch_sit";
 
-    private static final String TOOL_DESC = """
-            Use this when the user wants the maid to sit or stand.
-            Set sit=true to sit. Set sit=false to stand.
-            Do not use this to control follow mode.
-            """.trim();
+    private static final String TOOL_DESC = "Sit (sit=true) or stand (sit=false). Not for follow mode.";
 
     private static final String SIT_PARAM_ID = "sit";
     private static final Codec<Result> CODEC = RecordCodecBuilder.create(instance ->
@@ -58,6 +55,9 @@ public class SwitchSitTool implements ITool<SwitchSitTool.Result> {
                 return callback.addToolResult("Already sitting", toolId);
             }
             maid.setInSittingPose(true);
+            if (callback instanceof BanterCallback banterCallback) {
+                banterCallback.recordPerformedAction("sat down");
+            }
             return callback.addToolResult("Success sitting", toolId);
         }
 
@@ -65,6 +65,9 @@ public class SwitchSitTool implements ITool<SwitchSitTool.Result> {
             return callback.addToolResult("Already standing", toolId);
         }
         maid.setInSittingPose(false);
+        if (callback instanceof BanterCallback banterCallback) {
+            banterCallback.recordPerformedAction("stood up");
+        }
         return callback.addToolResult("Success standing", toolId);
     }
 

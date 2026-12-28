@@ -15,6 +15,7 @@ import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.PlayState;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.builder.AnimationBuilder;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.builder.ILoopType;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.event.predicate.AnimationEvent;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.file.AnimationFile;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.resource.GeckoLibCache;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidAnimationPackage;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -260,7 +261,7 @@ public final class AnimationManager {
         if (maid.isBegging()) {
             return playAnimation(event, "beg", ILoopType.EDefaultLoopTypes.LOOP);
         }
-        // 其他杂项动画，目前仅捡雪球
+        // 其他杂项动画（捡雪球、AI 对话表情等）
         if (maid instanceof EntityMaid entityMaid) {
             if (entityMaid.animationId == MaidAnimationPackage.PICK_UP_SNOWBALL) {
                 // 捡雪球动画默认 1750 毫秒
@@ -272,8 +273,85 @@ public final class AnimationManager {
                 }
                 return playAnimation(event, "pick_up_snowball", ILoopType.EDefaultLoopTypes.PLAY_ONCE);
             }
+            if (MaidAnimationPackage.isEmoteAnimation(entityMaid.animationId)) {
+                if (entityMaid.isSleeping() || System.currentTimeMillis() - entityMaid.animationRecordTime > 2000) {
+                    entityMaid.animationId = MaidAnimationPackage.NONE;
+                    entityMaid.animationRecordTime = -1L;
+                    return playAnimation(event, "empty", ILoopType.EDefaultLoopTypes.PLAY_ONCE);
+                }
+                String clip = resolveEmoteClipName(event.getAnimatableEntity().getAnimationFileLocation(), entityMaid.animationId);
+                if (clip != null) {
+                    return playAnimation(event, clip, ILoopType.EDefaultLoopTypes.PLAY_ONCE);
+                }
+                entityMaid.animationId = MaidAnimationPackage.NONE;
+                entityMaid.animationRecordTime = -1L;
+            }
         }
         return PlayState.STOP;
+    }
+
+    @Nullable
+    private static String resolveEmoteClipName(ResourceLocation animationLocation, int animationId) {
+        AnimationFile animFile = GeckoLibCache.getInstance().getAnimations().get(animationLocation);
+        if (animFile == null || animFile.animations() == null || animFile.animations().isEmpty()) {
+            return null;
+        }
+        String key;
+        String fallback;
+        switch (animationId) {
+            case MaidAnimationPackage.EMOTE_HAPPY -> {
+                key = "happy";
+                fallback = "game_win";
+            }
+            case MaidAnimationPackage.EMOTE_CHEERFUL -> {
+                key = "cheerful";
+                fallback = "game_win";
+            }
+            case MaidAnimationPackage.EMOTE_LOVE -> {
+                key = "love";
+                fallback = "beg";
+            }
+            case MaidAnimationPackage.EMOTE_AMAZED -> {
+                key = "amazed";
+                fallback = "beg";
+            }
+            case MaidAnimationPackage.EMOTE_SIGH -> {
+                key = "sigh";
+                fallback = "game_lost";
+            }
+            case MaidAnimationPackage.EMOTE_NERVOUS -> {
+                key = "nervous";
+                fallback = "game_lost";
+            }
+            case MaidAnimationPackage.EMOTE_ANGRY -> {
+                key = "angry";
+                fallback = null;
+            }
+            case MaidAnimationPackage.EMOTE_WAVE -> {
+                key = "wave";
+                fallback = null;
+            }
+            case MaidAnimationPackage.EMOTE_HOP -> {
+                key = "hop";
+                fallback = null;
+            }
+            default -> {
+                return null;
+            }
+        }
+        var animations = animFile.animations();
+        String colonClip = "emote:" + key;
+        if (animations.containsKey(colonClip)) {
+            return colonClip;
+        }
+        String underscoreClip = "emote_" + key;
+        if (animations.containsKey(underscoreClip)) {
+            return underscoreClip;
+        }
+        if (fallback != null && animations.containsKey(fallback)) {
+            return fallback;
+        }
+        return null;
     }
 
     public <T extends Mob> PlayState predicateArmor(AnimationEvent<GeckoMaidEntity<T>> event, EquipmentSlot slot) {

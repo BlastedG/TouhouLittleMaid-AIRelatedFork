@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.ai.service.SerializerRegister;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.ServiceType;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.Site;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.LLMOpenAISite;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.util.GameModeUtil;
 import io.netty.buffer.ByteBuf;
@@ -118,6 +119,16 @@ public record SaveLLMSitePacket(Action action, @Nullable String siteId, boolean 
     private static boolean updateSite(@Nullable LLMSite site) {
         if (site == null || StringUtils.isBlank(site.id())) {
             return false;
+        }
+        // client_side / has_thinking_field / uses_reasoning_object 是服务端的策略声明，不是玩家偏好：
+        // 请求体由服务端构建，这三个标志决定请求形态以及由哪一方执行，
+        // 因此一律以服务端现有配置为准，不允许被客户端上传的对象覆盖。
+        // 否则客户端一旦在编辑时把 client_side 置回 false，站点会静默退回服务端执行。
+        LLMSite existing = AvailableSites.LLM_SITES.get(site.id());
+        if (existing instanceof LLMOpenAISite oldSite && site instanceof LLMOpenAISite newSite) {
+            site = new LLMOpenAISite(newSite.id(), newSite.icon(), newSite.url(), newSite.enabled(),
+                    newSite.secretKey(), oldSite.hasThinkingField(), oldSite.usesReasoningObject(),
+                    oldSite.clientSide(), newSite.headers(), newSite.modelEntries());
         }
         AvailableSites.LLM_SITES.put(site.id(), site);
         return true;

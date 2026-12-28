@@ -34,6 +34,10 @@ public class SaddleMaidEvent {
                 }
                 if (player instanceof ServerPlayer serverPlayer) {
                     InitTrigger.MAID_EVENT.get().trigger(serverPlayer, TriggerType.PICKUP_MAID);
+                    if (success && maid.isOwnedBy(serverPlayer)) {
+                        maid.getAiChatManager().getEpisodicEventManager().onOwnerCare("was picked up onto owner's shoulders");
+                        maid.getAiChatManager().getSelfTalkManager().onPickedUpByOwner();
+                    }
                 }
                 event.setCanceled(true);
                 return;

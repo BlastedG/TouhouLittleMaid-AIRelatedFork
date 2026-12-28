@@ -50,7 +50,7 @@ public record SyncMaidAIDataPacket(int entityId, CompoundTag configData, int cur
     };
 
     public SyncMaidAIDataPacket(EntityMaid maid, ServerPlayer player) {
-        this(maid.getId(), maid.getAiChatManager().writeToTag(new CompoundTag()),
+        this(maid.getId(), maid.getAiChatManager().writeToTagForClientSync(new CompoundTag()),
                 player.getData(InitDataAttachment.CHAT_TOKENS).get(),
                 AIConfig.MAX_TOKENS_PER_PLAYER.get()
         );

@@ -3,17 +3,23 @@ package com.github.tartaricacid.touhoulittlemaid.ai.agent.context.prompts;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.context.AbstractMaidContext;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.context.GameContextRegister;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.google.common.collect.Lists;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.List;
 
 import static com.github.tartaricacid.touhoulittlemaid.ai.manager.setting.papi.StringConstant.*;
 
 public final class WorldContexts {
     public static final String CATEGORY = "world";
-    private static final String SUMMARY = "Time, weather, dimension, and biome around";
+    private static final String SUMMARY = "Time, weather, dimension, biome, and local environment around";
 
     private WorldContexts() {
     }
@@ -24,6 +30,7 @@ public final class WorldContexts {
         register.registerContext(CATEGORY, new WeatherContext());
         register.registerContext(CATEGORY, new DimensionContext());
         register.registerContext(CATEGORY, new BiomeContext());
+        register.registerContext(CATEGORY, new EnvironmentContext());
     }
 
     private static final class GameTimeContext extends AbstractMaidContext {
@@ -33,9 +40,9 @@ public final class WorldContexts {
 
         @Override
         public String getValue(EntityMaid maid) {
-            long time = maid.level.getDayTime();
-            long hours = (time / 1000 + 6) % 24;
-            long minutes = (time % 1000) / (50 / 3);
+            long dayTime = Math.floorMod(maid.level.getDayTime(), 24000L);
+            long hours = (dayTime / 1000 + 6) % 24;
+            long minutes = (dayTime % 1000) * 60 / 1000;
             return TIME_FORMAT.formatted(hours, minutes);
         }
     }
@@ -88,7 +95,61 @@ public final class WorldContexts {
         public String getValue(EntityMaid maid) {
             Biome biome = maid.level.getBiome(maid.blockPosition()).value();
             ResourceLocation key = maid.level.registryAccess().registryOrThrow(Registries.BIOME).getKey(biome);
-            return key == null ? UNKNOWN_BIOME : key.toString();
+            if (key == null) {
+                return UNKNOWN_BIOME;
+            }
+            return "minecraft".equals(key.getNamespace()) ? key.getPath() : key.toString();
+        }
+    }
+
+    private static final class EnvironmentContext extends AbstractMaidContext {
+        private EnvironmentContext() {
+            super("environment", "Environment");
+        }
+
+        @Override
+        public String getValue(EntityMaid maid) {
+            Level level = maid.level;
+            BlockPos eyePos = BlockPos.containing(maid.getX(), maid.getEyeY(), maid.getZ());
+            List<String> parts = Lists.newArrayList();
+
+            if (level.dimensionType().hasCeiling()) {
+                parts.add("cavernous");
+            } else if (level.dimensionType().hasSkyLight()) {
+                boolean canSeeSky = level.canSeeSky(eyePos);
+                int skyLight = level.getBrightness(LightLayer.SKY, eyePos);
+                if (canSeeSky) {
+                    parts.add(level.isRainingAt(eyePos) ? "outdoors (rain)" : "outdoors");
+                } else if (skyLight > 0 || eyePos.getY() >= level.getSeaLevel() - 4) {
+                    parts.add(level.isRaining() ? "indoors (sheltered)" : "indoors");
+                } else {
+                    parts.add("underground");
+                }
+            } else {
+                parts.add(level.canSeeSky(eyePos) ? "outdoors" : "indoors");
+            }
+
+            if (maid.isInLava()) {
+                parts.add("in lava");
+            } else if (maid.isUnderWater()) {
+                parts.add("underwater");
+            } else if (maid.isInWater()) {
+                parts.add("in water");
+            }
+            if (maid.isOnFire()) {
+                parts.add("on fire");
+            }
+
+            int effectiveLight = level.getMaxLocalRawBrightness(eyePos);
+            if (effectiveLight <= 4) {
+                parts.add("dark");
+            } else if (effectiveLight <= 9) {
+                parts.add("dim");
+            } else {
+                parts.add("lit");
+            }
+
+            return StringUtils.join(parts, LIST_SEPARATORS);
         }
     }
 }

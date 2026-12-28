@@ -42,6 +42,7 @@ public class SWarfareCompat {
     public static final TagKey<Item> PISTOL = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/pistol"));
     public static final TagKey<Item> SHOOTGUN = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/shootgun"));
     public static final TagKey<Item> SMG = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/smg"));
+    public static final TagKey<Item> MG = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/mg"));
     public static final TagKey<Item> SNIPER = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/sniper"));
     public static final TagKey<Item> RPG = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/rpg"));
 
@@ -78,6 +79,32 @@ public class SWarfareCompat {
             return BuiltInRegistries.ITEM.getKey(stack.getItem());
         }
         return null;
+    }
+
+    @Nullable
+    public static String getGunType(ItemStack stack) {
+        if (!INSTALLED || !isGun(stack)) {
+            return null;
+        }
+        if (stack.is(RPG)) {
+            return "rpg";
+        }
+        if (stack.is(PISTOL)) {
+            return "pistol";
+        }
+        if (stack.is(SNIPER)) {
+            return "sniper";
+        }
+        if (stack.is(SHOOTGUN)) {
+            return "shotgun";
+        }
+        if (stack.is(SMG)) {
+            return "smg";
+        }
+        if (stack.is(MG)) {
+            return "mg";
+        }
+        return "rifle";
     }
 
     public static boolean shouldHideLivingRender(LivingEntity entity) {

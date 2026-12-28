@@ -7,8 +7,10 @@ import com.github.tartaricacid.touhoulittlemaid.client.animation.gecko.magic.Mag
 import com.github.tartaricacid.touhoulittlemaid.client.event.ShowOptifineScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.input.DismountBroomKey;
 import com.github.tartaricacid.touhoulittlemaid.client.input.STTChatKey;
+import com.github.tartaricacid.touhoulittlemaid.client.input.SquadWheelKey;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.BroomTipsOverlay;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.MaidTipsOverlay;
+import com.github.tartaricacid.touhoulittlemaid.client.overlay.STTListeningOverlay;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.ShowPowerOverlay;
 import com.github.tartaricacid.touhoulittlemaid.client.resource.LegacyPackRepositorySource;
 import com.github.tartaricacid.touhoulittlemaid.client.resource.listener.EmojiReloadListener;
@@ -58,12 +60,14 @@ public class ClientSetupEvent {
         event.registerAbove(CROSSHAIR, getResourceLocation("tlm_maid_tips"), new MaidTipsOverlay());
         event.registerAbove(CROSSHAIR, getResourceLocation("tlm_broom_tips"), new BroomTipsOverlay());
         event.registerAbove(HOTBAR, getResourceLocation("tlm_show_power"), new ShowPowerOverlay());
+        event.registerAbove(HOTBAR, getResourceLocation("tlm_stt_listening"), new STTListeningOverlay());
     }
 
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(STTChatKey.STT_CHAT_KEY);
         event.register(DismountBroomKey.DISMOUNT_KEY);
+        event.register(SquadWheelKey.SQUAD_WHEEL_KEY);
     }
 
     @SubscribeEvent

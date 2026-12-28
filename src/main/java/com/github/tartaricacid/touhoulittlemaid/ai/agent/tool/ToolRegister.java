@@ -17,11 +17,21 @@ public class ToolRegister {
 
         register.register(new UseSkillTool());
         register.register(new QueryMinecraftWikiTool());
+        register.register(new WebSearchTool());
         register.register(new QueryGameContextTool());
         register.register(new SwitchFollowStateTool());
         register.register(new SwitchWorkTaskTool());
         register.register(new SwitchScheduleTool());
         register.register(new SwitchSitTool());
+        register.register(new ManageMemoryTool());
+        register.register(new EquipItemTool());
+        register.register(new ApplyLoadoutPresetTool());
+        register.register(new GiveItemTool());
+        register.register(new ApproachEntityTool());
+        register.register(new CraftItemTool());
+        register.register(new SmeltItemTool());
+        register.register(new ContainerTransferTool());
+        register.register(new NavigateToTool());
 
         for (ILittleMaid littleMaid : TouhouLittleMaid.EXTENSIONS) {
             littleMaid.registerAITool(register);

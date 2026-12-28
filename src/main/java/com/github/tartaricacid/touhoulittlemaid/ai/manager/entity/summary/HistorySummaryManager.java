@@ -1,17 +1,28 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.summary;
 
+import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
+import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.UseSkillTool;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.MaidAIChatManager;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMMessage;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.Role;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.FunctionToolCall;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.ToolCall;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.Lists;
+import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
+import com.google.gson.JsonObject;
 import net.minecraft.Util;
+import net.minecraft.util.GsonHelper;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 import static com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.summary.HistorySummaryPrompts.*;
@@ -48,6 +59,7 @@ public class HistorySummaryManager {
      */
     public boolean completeHistorySummary(String summary, List<LLMMessage> snapshot) {
         if (!chatManager.historySummaryRunning) {
+            TouhouLittleMaid.LOGGER.warn("Ignoring history summary completion because summary is no longer running");
             return false;
         }
 
@@ -57,6 +69,7 @@ public class HistorySummaryManager {
 
         // LLM 返回了空白内容，放弃本轮压缩
         if (StringUtils.isBlank(normalized)) {
+            TouhouLittleMaid.LOGGER.warn("History summary returned blank text after normalization; keeping existing history untouched");
             this.stopHistorySummary();
             return false;
         }
@@ -65,6 +78,8 @@ public class HistorySummaryManager {
         // 如果尾部不再匹配，说明这份摘要对应的原始消息已经不在预期位置
         // 丢弃本次结果，避免用过期快照删除了错误的记录
         if (!this.matchesTailSnapshot(snapshot)) {
+            TouhouLittleMaid.LOGGER.warn("Discarding history summary because tail snapshot no longer matches (snapshotSize={}, historySize={})",
+                    snapshot.size(), chatManager.getHistory().size());
             this.stopHistorySummary();
             return false;
         }
@@ -72,6 +87,9 @@ public class HistorySummaryManager {
         // 截断过长的摘要，然后保存
         String abbreviate = StringUtils.abbreviate(normalized, MAX_SUMMARY_LENGTH);
         chatManager.setCompressedSummary(abbreviate);
+
+        // 摘要写入成功、且确实要丢弃下面的消息，此时才提升其中的 skill 内容
+        this.promoteSkillsFromSnapshot(snapshot);
 
         // 从历史队列尾部（最旧端）逐条删除已被压缩进摘要的消息
         for (int i = 0; i < snapshot.size(); i++) {
@@ -119,7 +137,7 @@ public class HistorySummaryManager {
 
         // LLM 配置无效则跳过
         @Nullable LLMSite site = chatManager.getLLMSite();
-        if (site == null || !site.enabled()) {
+        if (site == null || (!site.enabled() && !site.clientSide())) {
             return false;
         }
         String model = chatManager.getLLMModel();
@@ -150,6 +168,75 @@ public class HistorySummaryManager {
     }
 
     /**
+     * 从即将被压缩掉的消息中挑出 {@code use_skill} 的结果，登记为压缩后仍需保留的知识。
+     * <p>
+     * TOOL 消息本身不携带工具名，工具名在它前面那条 ASSISTANT 消息的 {@code toolCalls} 里，
+     * 因此需要先收集 {@code use_skill} 的调用 id，再按 id 匹配对应的结果。
+     */
+    private void promoteSkillsFromSnapshot(List<LLMMessage> snapshot) {
+        for (String content : collectSkillContents(snapshot)) {
+            chatManager.addRetainedSkill(content);
+        }
+    }
+
+    /**
+     * 抽出快照中所有成功调用的 {@code use_skill} 的 skill 名称（若无法从参数解析出名称则回退到工具结果），按消息顺序返回。
+     * <p>
+     * 只持久化轻量级的 skill 名称，在构建系统提示词时再按当前语言动态解析 {@code SkillLoader}，
+     * 从而避免将最多 24 KB 的原始 Markdown 写入实体 NBT。
+     */
+    static List<String> collectSkillContents(List<LLMMessage> snapshot) {
+        Map<String, String> skillCallNames = Maps.newLinkedHashMap();
+        Set<String> skillCallIds = Sets.newHashSet();
+        for (LLMMessage message : snapshot) {
+            if (message.role() != Role.ASSISTANT || message.toolCalls() == null) {
+                continue;
+            }
+            for (ToolCall call : message.toolCalls()) {
+                FunctionToolCall function = call.getFunction();
+                if (function != null && UseSkillTool.TOOL_ID.equals(function.getName()) && call.getId() != null) {
+                    skillCallIds.add(call.getId());
+                    String skillName = extractSkillName(function.getArguments());
+                    if (StringUtils.isNotBlank(skillName)) {
+                        skillCallNames.put(call.getId(), skillName);
+                    }
+                }
+            }
+        }
+        if (skillCallIds.isEmpty()) {
+            return Lists.newArrayList();
+        }
+
+        List<String> contents = Lists.newArrayList();
+        for (LLMMessage message : snapshot) {
+            if (message.role() == Role.TOOL && message.toolCallId() != null
+                && skillCallIds.contains(message.toolCallId())) {
+                String toolOutput = message.message();
+                if (StringUtils.isBlank(toolOutput) || toolOutput.startsWith("Invalid parameter")) {
+                    continue;
+                }
+                String skillName = skillCallNames.get(message.toolCallId());
+                contents.add(StringUtils.isNotBlank(skillName) ? skillName : toolOutput);
+            }
+        }
+        return contents;
+    }
+
+    @Nullable
+    private static String extractSkillName(@Nullable String arguments) {
+        if (StringUtils.isBlank(arguments)) {
+            return null;
+        }
+        try {
+            JsonObject json = GsonHelper.parse(arguments);
+            String name = GsonHelper.getAsString(json, "name", StringUtils.EMPTY).trim();
+            return StringUtils.isNotBlank(name) ? name : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
      * 构建发送给 LLM 的历史摘要请求。
      * <p>
      * 将现有的压缩摘要和需要压缩的历史消息快照组合成一个请求文本，
@@ -175,7 +262,10 @@ public class HistorySummaryManager {
 
         StringJoiner joiner = new StringJoiner("\n");
         for (LLMMessage message : snapshot) {
-            joiner.add(buildSummaryEntry(message));
+            String entry = buildSummaryEntry(message);
+            if (StringUtils.isNotBlank(entry)) {
+                joiner.add(entry);
+            }
         }
         String body = joiner.length() > 0 ? joiner.toString() : "[NONE]";
 

@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.settings;
 
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.site.AvailableSites;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.SerializerRegister;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMApiType;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite;
@@ -25,6 +26,29 @@ import java.util.Map;
  */
 public class AIChatSettingsLLMSiteScreen extends AIChatSettingsHubScreen {
     private static final int ROW_HEIGHT = 26;
+
+    /**
+     * 保存一个 {@code client_side} 站点到玩家本机配置。
+     * <p>
+     * 与 STT 站点同理：这类站点由玩家自己的电脑执行请求，配置属于本机，
+     * 因此不走服务端数据包、不需要 OP 权限，直接写本地文件。
+     * <p>
+     * 注意这里只更新单个条目，不能像 {@code saveLocalSTTSite} 那样整体覆盖：
+     * 客户端的 LLM 站点表里还含有服务端同步来的站点，整体覆盖会把它们写进玩家本地配置。
+     */
+    public void saveLocalLLMSite(LLMSite site) {
+        this.state.llmSites.put(site.id(), site);
+        AvailableSites.LLM_SITES.put(site.id(), site);
+        AvailableSites.saveLLMSitesOnly();
+    }
+
+    /**
+     * 重新构建列表控件。用于本机改动（例如客户端站点开关）后立即刷新显示，
+     * 因为 {@code init} 是 protected，同包外无法直接调用。
+     */
+    public void refreshList() {
+        this.init();
+    }
 
     public AIChatSettingsLLMSiteScreen(@Nullable Screen parent, SharedState state, boolean insufficientPermissions) {
         super(parent, state, insufficientPermissions);
@@ -99,7 +123,7 @@ public class AIChatSettingsLLMSiteScreen extends AIChatSettingsHubScreen {
         if (!(site instanceof LLMOpenAISite) || this.minecraft == null) {
             return;
         }
-        boolean supportsReasoning = "openai".equals(site.id());
+        boolean supportsReasoning = true;
         this.minecraft.setScreen(new LLMSiteEditorScreen(this, site, false, supportsReasoning));
     }
 
@@ -108,7 +132,7 @@ public class AIChatSettingsLLMSiteScreen extends AIChatSettingsHubScreen {
         if (!(site instanceof LLMOpenAISite) || this.minecraft == null) {
             return;
         }
-        this.minecraft.setScreen(new LLMSiteEditorScreen(this, site, true));
+        this.minecraft.setScreen(new LLMSiteEditorScreen(this, site, true, true));
     }
 
     public boolean hasLLMSite(String siteId) {

@@ -26,8 +26,9 @@ public class SkillLoader {
     /**
      * 来自配置文件目录下的 skill
      */
-    private static Map<String, SkillInstance> CONFIG_SKILLS = Maps.newLinkedHashMap();
-    private static Map<String, SkillInstance> DATA_PACK_SKILLS = Maps.newLinkedHashMap();
+    private static volatile Map<String, SkillInstance> CONFIG_SKILLS = Maps.newLinkedHashMap();
+    private static volatile Map<String, SkillInstance> DATA_PACK_SKILLS = Maps.newLinkedHashMap();
+    private static volatile String cachedSkillSummary;
 
     public static void init() {
         createSkillsFolder();
@@ -45,10 +46,12 @@ public class SkillLoader {
         }
 
         CONFIG_SKILLS = ImmutableMap.copyOf(loaded);
+        cachedSkillSummary = null;
     }
 
     public static void loadSkillFromDatapack(Map<String, SkillInstance> skills) {
         DATA_PACK_SKILLS = ImmutableMap.copyOf(skills);
+        cachedSkillSummary = null;
     }
 
     private static void loadSkillFromConfig(Path path, Map<String, SkillInstance> loaded) {
@@ -120,10 +123,10 @@ public class SkillLoader {
     }
 
     public static SkillInstance getSkill(String name) {
-        if (DATA_PACK_SKILLS.containsKey(name)) {
-            return DATA_PACK_SKILLS.get(name);
+        if (CONFIG_SKILLS.containsKey(name)) {
+            return CONFIG_SKILLS.get(name);
         }
-        return CONFIG_SKILLS.get(name);
+        return DATA_PACK_SKILLS.get(name);
     }
 
     public static boolean isEmpty() {
@@ -141,9 +144,16 @@ public class SkillLoader {
      * 学习 OpenCode，将 Skills 转换为无换行、无缩进的单行 XML 字符串（专为 LLM Prompt 优化）
      */
     public static String getSkillSummary() {
+        String cached = cachedSkillSummary;
+        if (cached != null) {
+            return cached;
+        }
+
         // 边界处理
         if (isEmpty()) {
-            return "No skills are currently available.";
+            cached = "No skills are currently available.";
+            cachedSkillSummary = cached;
+            return cached;
         }
 
         // 数据合并，config 优先于 data pack
@@ -161,7 +171,9 @@ public class SkillLoader {
             sb.append("</skill>");
         }
         sb.append("</available_skills>");
-        return sb.toString();
+        cached = sb.toString();
+        cachedSkillSummary = cached;
+        return cached;
     }
 
     private static void createSkillsFolder() {

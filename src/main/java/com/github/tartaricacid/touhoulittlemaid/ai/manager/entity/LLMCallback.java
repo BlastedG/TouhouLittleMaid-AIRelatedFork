@@ -3,15 +3,18 @@ package com.github.tartaricacid.touhoulittlemaid.ai.manager.entity;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.ITool;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.ToolRegister;
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.response.MaidEmoteHandler;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.response.ResponseChat;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.ErrorCode;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.ResponseCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.ServiceType;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMClient;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMMessage;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.FunctionToolCall;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.Message;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.ToolCall;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.response.Usage;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.tts.TTSSite;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -28,15 +31,19 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.entity.LivingEntity;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.http.HttpRequest;
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class LLMCallback implements ResponseCallback<ResponseChat> {
     /**
@@ -80,15 +87,40 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
      * 此次回调是否需要添加 tools，比如压缩上下文，回答知识库问题的就不需要加入 tools
      */
     public boolean needAddTools = true;
+    /**
+     * Tool-call summary stays visible in the waiting bubble for at least 1 second
+     * before incoming reasoning snippets resume replacing it.
+     */
+    private static final long TOOL_CALL_BUBBLE_FREEZE_MS = 1_000L;
+
+    /**
+     * 是否为子 agent 回调（如历史压缩、知识库 grounded 回答等后台任务）
+     */
+    protected final boolean subagent;
+    private boolean retriedCurrentAttempt = false;
+    private boolean usingFallback = false;
+    private @Nullable String fallbackModelOverride = null;
+    private boolean lastRequestUsedStreaming = false;
+    private boolean lastRequestUsedStreamOptions = false;
+    private boolean streamingDisabledForAttempt = false;
+    private boolean lastRequestUsedOpenRouterNativeWebSearch = false;
+    private boolean openRouterNativeWebSearchDisabledForAttempt = false;
+    private volatile long reasoningPreviewFrozenUntilMs = 0L;
+    private volatile long bubbleStatusGeneration = 0L;
+    private volatile boolean finished = false;
+    private volatile @Nullable String pendingReasoningSnippet = null;
+    private final AtomicLong deferredFlushGeneration = new AtomicLong(-1L);
 
     public LLMCallback(MaidAIChatManager chatManager, List<LLMMessage> messages, boolean subagents) {
         this.maid = chatManager.getMaid();
         this.chatManager = chatManager;
         this.messages = messages;
+        this.subagent = subagents;
         // 如果是子 agent，那么无需添加聊天气泡
         if (!subagents) {
             String key = "ai.touhou_little_maid.chat.chat_bubble_waiting";
             this.waitingChatBubbleId = this.maid.getChatBubbleManager().addThinkingText(key);
+            this.chatManager.setActiveWaitingBubbleId(this.waitingChatBubbleId);
         }
     }
 
@@ -96,15 +128,143 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         this(chatManager, messages, false);
     }
 
+    public boolean isSubagent() {
+        return this.subagent;
+    }
+
+    public boolean parseResponseAsDialogue() {
+        return !this.subagent;
+    }
+
+    public void onRequestDispatched(String siteId, String model) {
+    }
+
+    public void onResponseMetadata(String siteId, String model, @Nullable String finishReason, @Nullable Usage usage) {
+    }
+
+    public boolean needWebSearch() {
+        return false;
+    }
+
+    public String resolveModel(LLMSite site, String defaultModel) {
+        return defaultModel;
+    }
+
+    public final String resolveEffectiveModel(LLMSite site, String defaultModel) {
+        if (this.usingFallback && StringUtils.isNotBlank(this.fallbackModelOverride)) {
+            return this.fallbackModelOverride;
+        }
+        return this.resolveModel(site, defaultModel);
+    }
+
+    public boolean allowGeneralFallback() {
+        return true;
+    }
+
+    public boolean canRetryCurrentAttempt() {
+        return !this.retriedCurrentAttempt;
+    }
+
+    public void markRetriedCurrentAttempt() {
+        this.retriedCurrentAttempt = true;
+    }
+
+    public void resetRetryForNextTurn() {
+        this.retriedCurrentAttempt = false;
+        this.streamingDisabledForAttempt = false;
+        this.lastRequestUsedOpenRouterNativeWebSearch = false;
+        this.openRouterNativeWebSearchDisabledForAttempt = false;
+    }
+
+    public boolean isUsingFallback() {
+        return this.usingFallback;
+    }
+
+    public void activateFallback(String fallbackModel) {
+        this.usingFallback = true;
+        this.fallbackModelOverride = fallbackModel;
+        this.retriedCurrentAttempt = false;
+        this.streamingDisabledForAttempt = false;
+        this.lastRequestUsedOpenRouterNativeWebSearch = false;
+        this.openRouterNativeWebSearchDisabledForAttempt = false;
+    }
+
+    public void markRequestStreamingState(boolean usedStreaming, boolean usedStreamOptions) {
+        this.lastRequestUsedStreaming = usedStreaming;
+        this.lastRequestUsedStreamOptions = usedStreamOptions;
+    }
+
+    public boolean wasLastRequestStreaming() {
+        return this.lastRequestUsedStreaming;
+    }
+
+    public boolean wasLastRequestStreamOptions() {
+        return this.lastRequestUsedStreamOptions;
+    }
+
+    public boolean isStreamingDisabledForAttempt() {
+        return this.streamingDisabledForAttempt;
+    }
+
+    public void disableStreamingForCurrentAttempt() {
+        this.streamingDisabledForAttempt = true;
+    }
+
+    public void markRequestOpenRouterNativeWebSearch(boolean usedNative) {
+        this.lastRequestUsedOpenRouterNativeWebSearch = usedNative;
+    }
+
+    public boolean wasLastRequestOpenRouterNativeWebSearch() {
+        return this.lastRequestUsedOpenRouterNativeWebSearch;
+    }
+
+    public boolean isOpenRouterNativeWebSearchDisabledForAttempt() {
+        return this.openRouterNativeWebSearchDisabledForAttempt;
+    }
+
+    public void disableOpenRouterNativeWebSearchForAttempt() {
+        this.openRouterNativeWebSearchDisabledForAttempt = true;
+    }
+
+    public boolean isFinished() {
+        return this.finished;
+    }
+
+    public void markFinished() {
+        this.finished = true;
+        this.bubbleStatusGeneration++;
+        this.pendingReasoningSnippet = null;
+    }
+
+    protected int getMaxToolTurnCount() {
+        return MAX_TOOL_TURN_COUNT;
+    }
+
+    public boolean allowTool(String toolId) {
+        return true;
+    }
+
     public LLMCallback addToolResult(String result, String toolId) {
+        return this.addToolResult(result, result, toolId);
+    }
+
+    /**
+     * 添加工具调用结果，但持久化历史记录中使用指定的占位文本替代完整结果。
+     * <p>
+     * 适用于联网搜索等返回体较大、仅当轮生成回答需要参考、无需长期保存在历史记录中的工具。
+     *
+     * @param result        当轮发送给 LLM 的完整工具结果
+     * @param historyResult 写入持久化历史记录的简短占位文本
+     * @param toolId        对应的 tool_call_id
+     */
+    public LLMCallback addToolResult(String result, String historyResult, String toolId) {
         // 防止部分作者忘记在主线程执行这个
         if (!this.isOnServerThread()) {
             throw new IllegalStateException("addToolResult must be called on the server thread");
         }
 
         this.messages.add(LLMMessage.toolChat(maid, result, toolId));
-        // 工具调用结果也如实记录进历史里，优化后续缓存命中
-        this.chatManager.addToolHistory(result, toolId);
+        this.chatManager.addToolHistory(historyResult, toolId);
         return this;
     }
 
@@ -138,13 +298,31 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         server.submit(runnable);
     }
 
+    public static String describeThrowable(@Nullable Throwable throwable) {
+        if (throwable == null) {
+            return "Unknown error";
+        }
+        if (StringUtils.isNotBlank(throwable.getLocalizedMessage())) {
+            return throwable.getLocalizedMessage();
+        }
+        if (StringUtils.isNotBlank(throwable.getMessage())) {
+            return throwable.getMessage();
+        }
+        if (throwable.getCause() != null && throwable.getCause() != throwable) {
+            return throwable.getClass().getSimpleName() + ": " + describeThrowable(throwable.getCause());
+        }
+        return throwable.getClass().getSimpleName();
+    }
+
     @Override
     public void onFailure(HttpRequest request, Throwable throwable, int errorCode) {
+        this.markFinished();
+        this.chatManager.endChat();
+        String cause = describeThrowable(throwable);
         if (maid.level instanceof ServerLevel serverLevel) {
             MinecraftServer server = serverLevel.getServer();
             server.submit(() -> {
                 if (maid.getOwner() instanceof ServerPlayer player) {
-                    String cause = throwable.getLocalizedMessage();
                     MutableComponent errorMessage = ErrorCode.getErrorMessage(ServiceType.LLM, errorCode, cause);
                     player.sendSystemMessage(errorMessage.withStyle(ChatFormatting.RED));
                 }
@@ -152,12 +330,17 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
             });
         }
         if (errorCode == ErrorCode.CHAT_TEXT_IS_EMPTY) {
-            TouhouLittleMaid.LOGGER.error("LLM return field is empty, error is {}", throwable.getMessage());
+            TouhouLittleMaid.LOGGER.error("LLM return field is empty, error is {}", cause);
         } else if (errorCode == ErrorCode.JSON_DECODE_ERROR) {
-            TouhouLittleMaid.LOGGER.error("Error in parsing LLM return JSON string, error is {}", throwable.getMessage());
+            TouhouLittleMaid.LOGGER.error("Error in parsing LLM return JSON string, error is {}", cause);
         } else {
-            TouhouLittleMaid.LOGGER.error("LLM request failed: {}, error is {}", request, throwable.getMessage());
+            TouhouLittleMaid.LOGGER.error("LLM request failed: {}, error is {}", request, cause, throwable);
         }
+    }
+
+    @Nullable
+    protected LivingEntity getEmoteLookTarget() {
+        return this.maid.getOwner();
     }
 
     /**
@@ -167,6 +350,7 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
      */
     @Override
     public void onSuccess(ResponseChat responseChat) {
+        this.markFinished();
         String chatText = responseChat.getChatText();
         String ttsText = responseChat.getTtsText();
 
@@ -176,8 +360,19 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
             return;
         }
 
+        if (responseChat.hasEmote()) {
+            String emotion = responseChat.getEmotion();
+            String motion = responseChat.getMotion();
+            LivingEntity lookTarget = this.getEmoteLookTarget();
+            this.runOnServerThread(() -> MaidEmoteHandler.perform(this.maid, emotion, motion, lookTarget));
+        }
+
         // 记录 LLM 的回答到历史中，供后续对话使用
         chatManager.addAssistantHistory(responseChat.toString());
+        if (!this.subagent) {
+            chatManager.getEpisodicEventManager().clear();
+        }
+        chatManager.endChat();
 
         TTSSite site = chatManager.getTTSSite();
         if (AIConfig.TTS_ENABLED.get() && site != null && site.enabled()) {
@@ -196,12 +391,15 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
      * 函数调用时，会调用此方法
      */
     public void onFunctionCall(Message choice, LLMClient client) {
-        // 缓存 Function Call 的调用记录
-        chatManager.addAssistantHistory(StringUtils.EMPTY, choice.getToolCalls());
-        messages.add(LLMMessage.assistantChat(maid, choice.getContent(), choice.getToolCalls()));
+        if (!(maid.level instanceof ServerLevel serverLevel)) {
+            this.markFinished();
+            this.chatManager.endChat();
+            return;
+        }
 
-        // 开始 Function Call：对重复的 tool_call 进行去重后再执行
-        List<ToolCall> deduped = this.dedupToolCalls(choice.getToolCalls());
+        this.resetRetryForNextTurn();
+        // 先校验并去重，再决定是否写入历史，避免重复或超限调用留下未配对的 tool_calls
+        List<ToolCall> deduped = dedupToolCalls(choice.getToolCalls());
         if (deduped.isEmpty()) {
             String message = "No valid tool calls returned by LLM";
             this.onFailure(null, new Throwable(message), ErrorCode.CHAT_CHOICE_IS_EMPTY);
@@ -212,15 +410,22 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
             return;
         }
 
-        if (!(maid.level instanceof ServerLevel serverLevel)) {
-            return;
-        }
+        // 缓存 Function Call 的调用记录（持久化历史不保存当轮思维链，仅内存消息列表保留以供当轮回传）
+        chatManager.addAssistantHistory(StringUtils.EMPTY, deduped, choice.getReasoningDetails());
+        messages.add(LLMMessage.assistantChat(
+                maid,
+                choice.getContent(),
+                deduped,
+                choice.getReasoningContent(),
+                choice.getExtraContent(),
+                choice.getReasoningDetails()
+        ));
 
         boolean hasMultipleToolCalls = deduped.size() > 1;
         serverLevel.getServer().submit(() -> this.executeToolBatch(deduped, hasMultipleToolCalls, client)
                 .whenComplete((result, throwable) -> {
                     if (throwable != null) {
-                        String message = "Async tool execution failed: %s".formatted(throwable.getLocalizedMessage());
+                        String message = "Async tool execution failed: %s".formatted(describeThrowable(throwable));
                         TouhouLittleMaid.LOGGER.error(message, throwable);
                         this.onFailure(null, throwable, ErrorCode.REQUEST_RECEIVED_ERROR);
                         return;
@@ -231,6 +436,9 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
                     }
                     if (result.nextCallback() != null) {
                         client.chat(result.nextCallback());
+                    } else if (result.sideCallbacks().isEmpty()) {
+                        this.markFinished();
+                        this.chatManager.endChat();
                     }
                 })
         );
@@ -240,12 +448,17 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
     private CompletableFuture<LLMCallback> onSingleCall(ToolCall toolCall, LLMCallback callback, LLMClient client) throws JsonSyntaxException {
         // 检查 LLM 调用的工具和参数是否正确
         FunctionToolCall function = toolCall.getFunction();
+        if (function == null || StringUtils.isBlank(function.getName())) {
+            LLMCallback errorCall = this.onToolErrorCall(toolCall, "Malformed tool call: missing function name.", callback);
+            return CompletableFuture.completedFuture(errorCall);
+        }
         String name = function.getName();
-        String arguments = function.getArguments();
+        String rawArguments = function.getArguments();
+        String arguments = StringUtils.isBlank(rawArguments) ? "{}" : rawArguments;
 
         // 工具是否存在
         ITool tool = ToolRegister.getTool(name);
-        if (tool == null) {
+        if (tool == null || !callback.allowTool(name)) {
             String invalidMsg = """
                     Unknown tool '%s'. It is not registered.
                     Use only tool ids from the provided schema and retry.
@@ -316,10 +529,67 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         if (!this.isOnServerThread()) {
             throw new IllegalStateException("refreshWaitingChatBubble must be called on the server thread");
         }
+        this.bubbleStatusGeneration++;
+        this.reasoningPreviewFrozenUntilMs = System.currentTimeMillis() + TOOL_CALL_BUBBLE_FREEZE_MS;
+        this.pendingReasoningSnippet = null;
         this.waitingChatBubbleId = maid.getChatBubbleManager().refreshThinkingText(
                 "ai.touhou_little_maid.chat.chat_bubble_waiting",
                 waitingChatBubbleId, summaryComponent
         );
+        this.chatManager.setActiveWaitingBubbleId(this.waitingChatBubbleId);
+    }
+
+    public void updateReasoningPreview(String snippet) {
+        if (this.subagent || this.finished || !AIConfig.isLLMShowReasoningPreview() || StringUtils.isBlank(snippet)) {
+            return;
+        }
+        long currentGen = this.bubbleStatusGeneration;
+        long now = System.currentTimeMillis();
+        long freezeUntil = this.reasoningPreviewFrozenUntilMs;
+        if (now < freezeUntil) {
+            this.pendingReasoningSnippet = snippet;
+            if (this.deferredFlushGeneration.getAndSet(currentGen) != currentGen) {
+                long delayMs = Math.max(1L, freezeUntil - now);
+                CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS).execute(() ->
+                        this.runOnServerThread(() -> {
+                            if (this.finished
+                                || this.bubbleStatusGeneration != currentGen
+                                || !this.chatManager.isChatInFlight()
+                                || this.maid == null
+                                || !this.maid.isAlive()) {
+                                return;
+                            }
+                            String deferred = this.pendingReasoningSnippet;
+                            this.pendingReasoningSnippet = null;
+                            if (StringUtils.isNotBlank(deferred)) {
+                                this.applyReasoningBubbleOnServerThread(deferred);
+                            }
+                        })
+                );
+            }
+            return;
+        }
+
+        this.pendingReasoningSnippet = null;
+        this.runOnServerThread(() -> {
+            if (this.finished
+                || this.bubbleStatusGeneration != currentGen
+                || !this.chatManager.isChatInFlight()
+                || this.maid == null
+                || !this.maid.isAlive()) {
+                return;
+            }
+            this.applyReasoningBubbleOnServerThread(snippet);
+        });
+    }
+
+    private void applyReasoningBubbleOnServerThread(String snippet) {
+        Component preview = Component.literal(snippet).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+        this.waitingChatBubbleId = maid.getChatBubbleManager().refreshThinkingText(
+                "ai.touhou_little_maid.chat.chat_bubble_waiting",
+                waitingChatBubbleId, preview
+        );
+        this.chatManager.setActiveWaitingBubbleId(this.waitingChatBubbleId);
     }
 
     /**
@@ -329,24 +599,38 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
     private LLMCallback onToolErrorCall(ToolCall toolCall, String invalidMsg, LLMCallback callback) {
         // 日志记录一下
         FunctionToolCall function = toolCall.getFunction();
-        TouhouLittleMaid.LOGGER.warn("Tool call error: tool call is {}, arguments is {}",
-                function.getName(), function.getArguments());
+        String name = function != null ? function.getName() : "unknown";
+        String arguments = function != null ? StringUtils.defaultString(function.getArguments()) : StringUtils.EMPTY;
+        TouhouLittleMaid.LOGGER.warn("Tool call error: tool call is {}, arguments is {}", name, arguments);
 
         // 记录发送的 tool result 消息，供后续对话使用
-        return callback.addToolResult(invalidMsg, toolCall.getId());
+        String toolId = toolCall.getId();
+        if (StringUtils.isBlank(toolId)) {
+            return callback;
+        }
+        return callback.addToolResult(invalidMsg, toolId);
     }
 
     /**
-     * 对同一批次中的 tool_call 列表按签名去重，保留首次出现的调用。
+     * 对同一批次中的 tool_call 列表过滤无效项并按签名去重，保留首次出现的调用。
      * <p>
-     * LLM 偶尔会在同一轮返回完全相同的 tool_call（名称 + 参数一致），
-     * 重复执行没有意义且会浪费 token，因此在这里统一过滤。
+     * LLM 偶尔会在同一轮返回完全相同的 tool_call（名称 + 参数一致）或缺失 id/function 的非法调用，
+     * 重复执行没有意义且会浪费 token，非法调用则会导致下一轮请求协议错误。
      */
-    private List<ToolCall> dedupToolCalls(List<ToolCall> toolCalls) {
-        List<ToolCall> safeToolCalls = toolCalls == null ? List.of() : toolCalls;
+    static List<ToolCall> dedupToolCalls(@Nullable List<ToolCall> toolCalls) {
+        if (toolCalls == null || toolCalls.isEmpty()) {
+            return List.of();
+        }
         Set<String> seen = Sets.newHashSet();
         List<ToolCall> deduped = Lists.newArrayList();
-        for (ToolCall tc : safeToolCalls) {
+        for (ToolCall tc : toolCalls) {
+            if (tc == null || StringUtils.isBlank(tc.getId())) {
+                continue;
+            }
+            FunctionToolCall function = tc.getFunction();
+            if (function == null || StringUtils.isBlank(function.getName())) {
+                continue;
+            }
             if (seen.add(getToolCallSignature(tc))) {
                 deduped.add(tc);
             }
@@ -369,8 +653,9 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         this.toolTurnCount = this.toolTurnCount + 1;
 
         // 超出，直接中断
-        if (this.toolTurnCount > MAX_TOOL_TURN_COUNT) {
-            String message = "Tool turn count exceed max count: %d".formatted(MAX_TOOL_TURN_COUNT);
+        int maxTurns = this.getMaxToolTurnCount();
+        if (this.toolTurnCount > maxTurns) {
+            String message = "Tool turn count exceed max count: %d".formatted(maxTurns);
             this.onFailure(null, new Throwable(message), ErrorCode.REQUEST_RECEIVED_ERROR);
             TouhouLittleMaid.LOGGER.error(message);
             return false;
@@ -431,8 +716,9 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
             // 导致 addToolResult / onToolErrorCall 在错误线程上被调用。
             return this.onSingleCall(toolCall, nextCallback, client).handleAsync((returned, throwable) -> {
                 if (throwable != null) {
-                    String message = "Exception %s, JSON is: %s"
-                            .formatted(throwable.getLocalizedMessage(), toolCall.getFunction().getArguments());
+                    FunctionToolCall fn = toolCall.getFunction();
+                    String args = fn != null ? StringUtils.defaultString(fn.getArguments()) : StringUtils.EMPTY;
+                    String message = "Exception %s, JSON is: %s".formatted(describeThrowable(throwable), args);
                     this.onToolErrorCall(toolCall, message, nextCallback);
                     return batchResult;
                 }
@@ -451,7 +737,9 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
                 return batchResult;
             }, this.serverExecutor());
         } catch (JsonSyntaxException exception) {
-            String message = "Exception %s, JSON is: %s".formatted(exception.getLocalizedMessage(), toolCall.getFunction().getArguments());
+            FunctionToolCall fn = toolCall.getFunction();
+            String args = fn != null ? StringUtils.defaultString(fn.getArguments()) : StringUtils.EMPTY;
+            String message = "Exception %s, JSON is: %s".formatted(describeThrowable(exception), args);
             this.onToolErrorCall(toolCall, message, nextCallback);
             return CompletableFuture.completedFuture(batchResult);
         }
@@ -482,7 +770,7 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
      * 同时用于 {@link #dedupToolCalls} 的去重 key
      * 和 {@link #createToolBatchSignature} 的批次签名拼接。
      */
-    private String getToolCallSignature(ToolCall toolCall) {
+    private static String getToolCallSignature(ToolCall toolCall) {
         FunctionToolCall function = toolCall.getFunction();
         String name = function != null ? function.getName() : "unknown";
         String arguments = function != null ? function.getArguments() : StringUtils.EMPTY;

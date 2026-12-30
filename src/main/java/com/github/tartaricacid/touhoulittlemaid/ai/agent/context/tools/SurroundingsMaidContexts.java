@@ -293,6 +293,16 @@ public final class SurroundingsMaidContexts {
         return null;
     }
 
+    private static int countFreeSlots(IItemHandler handler) {
+        int free = 0;
+        for (int i = 0; i < handler.getSlots(); i++) {
+            if (handler.getStackInSlot(i).isEmpty()) {
+                free++;
+            }
+        }
+        return free;
+    }
+
     private static String summarizeContents(IItemHandler handler) {
         Map<String, Integer> counts = Maps.newLinkedHashMap();
         for (int i = 0; i < handler.getSlots(); i++) {
@@ -465,6 +475,9 @@ public final class SurroundingsMaidContexts {
                 annotations.add("frame: " + this.frameLabel);
             }
             annotations.add("%.1fm".formatted(this.distance));
+            int totalSlots = this.handler.getSlots();
+            int freeSlots = countFreeSlots(this.handler);
+            annotations.add(freeSlots == 0 ? "FULL" : "%d/%d slots free".formatted(freeSlots, totalSlots));
 
             String title = StringUtils.isNotBlank(this.customName)
                     ? "%s \"%s\"".formatted(this.blockName, this.customName)

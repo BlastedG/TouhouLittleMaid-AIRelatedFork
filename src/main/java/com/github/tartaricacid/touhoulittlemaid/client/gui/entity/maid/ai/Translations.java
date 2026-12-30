@@ -12,6 +12,8 @@ public interface Translations {
     MutableComponent ADD_MODEL_NAME = Component.translatable("ai.touhou_little_maid.chat.settings.hub.add_model");
     MutableComponent MODEL_NAME = Component.translatable("ai.touhou_little_maid.chat.settings.hub.model");
     MutableComponent MODELS_NAME = Component.translatable("ai.touhou_little_maid.chat.settings.hub.models");
+    MutableComponent TEMPERATURE_NAME = Component.translatable("ai.touhou_little_maid.chat.settings.hub.model.temperature");
+    MutableComponent TEMPERATURE_INVALID = Component.translatable("ai.touhou_little_maid.chat.settings.hub.model.temperature_invalid");
     MutableComponent VOICES_NAME = Component.translatable("ai.touhou_little_maid.chat.settings.hub.voices");
     MutableComponent SAVE_NAME = Component.translatable("selectWorld.edit.save");
     MutableComponent SAVE_QUIT_NAME = Component.translatable("gui.touhou_little_maid.button.maid_ai_chat_config.edit_custom_setting.save_and_quit");

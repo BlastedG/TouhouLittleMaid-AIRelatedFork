@@ -1,6 +1,8 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.manager.entity;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.ApproachEntityTool;
+import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.ContainerTransferTool;
+import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.EquipItemTool;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.GiveItemTool;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.ManageMemoryTool;
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement.QueryGameContextTool;
@@ -24,7 +26,7 @@ import java.util.UUID;
  * Callback for one turn in a maid-to-maid banter conversation.
  */
 public class BanterCallback extends SelfTalkCallback {
-    private static final int MAX_BANTER_TOOL_TURNS = 2;
+    private static final int MAX_BANTER_TOOL_TURNS = 3;
 
     private final UUID ownerUuid;
     private final long sessionId;
@@ -85,6 +87,8 @@ public class BanterCallback extends SelfTalkCallback {
         return GiveItemTool.TOOL_ID.equals(toolId)
                || ApproachEntityTool.TOOL_ID.equals(toolId)
                || SwitchSitTool.TOOL_ID.equals(toolId)
+               || EquipItemTool.TOOL_ID.equals(toolId)
+               || ContainerTransferTool.TOOL_ID.equals(toolId)
                || QueryGameContextTool.TOOL_ID.equals(toolId);
     }
 

@@ -105,6 +105,11 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
     private boolean streamingDisabledForAttempt = false;
     private boolean lastRequestUsedOpenRouterNativeWebSearch = false;
     private boolean openRouterNativeWebSearchDisabledForAttempt = false;
+    private boolean lastRequestSentTemperature = false;
+    private @Nullable Double lastRequestTemperature = null;
+    private @Nullable String lastTemperatureCacheKey = null;
+    private boolean temperatureDisabledForAttempt = false;
+    private @Nullable String rejectedTemperatureCacheKey = null;
     private volatile long reasoningPreviewFrozenUntilMs = 0L;
     private volatile long bubbleStatusGeneration = 0L;
     private volatile boolean finished = false;
@@ -133,6 +138,10 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
     }
 
     public boolean parseResponseAsDialogue() {
+        return !this.subagent;
+    }
+
+    public boolean allowTemperature() {
         return !this.subagent;
     }
 
@@ -174,6 +183,11 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         this.streamingDisabledForAttempt = false;
         this.lastRequestUsedOpenRouterNativeWebSearch = false;
         this.openRouterNativeWebSearchDisabledForAttempt = false;
+        this.lastRequestSentTemperature = false;
+        this.lastRequestTemperature = null;
+        this.lastTemperatureCacheKey = null;
+        this.temperatureDisabledForAttempt = false;
+        this.rejectedTemperatureCacheKey = null;
     }
 
     public boolean isUsingFallback() {
@@ -187,6 +201,11 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
         this.streamingDisabledForAttempt = false;
         this.lastRequestUsedOpenRouterNativeWebSearch = false;
         this.openRouterNativeWebSearchDisabledForAttempt = false;
+        this.lastRequestSentTemperature = false;
+        this.lastRequestTemperature = null;
+        this.lastTemperatureCacheKey = null;
+        this.temperatureDisabledForAttempt = false;
+        this.rejectedTemperatureCacheKey = null;
     }
 
     public void markRequestStreamingState(boolean usedStreaming, boolean usedStreamOptions) {
@@ -224,6 +243,40 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
 
     public void disableOpenRouterNativeWebSearchForAttempt() {
         this.openRouterNativeWebSearchDisabledForAttempt = true;
+    }
+
+    public void markRequestTemperatureState(@Nullable Double temperature, @Nullable String cacheKey) {
+        this.lastRequestSentTemperature = temperature != null;
+        this.lastRequestTemperature = temperature;
+        this.lastTemperatureCacheKey = cacheKey;
+    }
+
+    public boolean wasLastRequestTemperatureSent() {
+        return this.lastRequestSentTemperature;
+    }
+
+    @Nullable
+    public Double getLastRequestTemperature() {
+        return this.lastRequestTemperature;
+    }
+
+    @Nullable
+    public String getLastTemperatureCacheKey() {
+        return this.lastTemperatureCacheKey;
+    }
+
+    public boolean isTemperatureDisabledForAttempt() {
+        return this.temperatureDisabledForAttempt;
+    }
+
+    @Nullable
+    public String getRejectedTemperatureCacheKey() {
+        return this.rejectedTemperatureCacheKey;
+    }
+
+    public void disableTemperatureForCurrentAttempt(@Nullable String rejectedCacheKey) {
+        this.temperatureDisabledForAttempt = true;
+        this.rejectedTemperatureCacheKey = rejectedCacheKey;
     }
 
     public boolean isFinished() {
@@ -435,6 +488,9 @@ public class LLMCallback implements ResponseCallback<ResponseChat> {
                         client.chat(side);
                     }
                     if (result.nextCallback() != null) {
+                        if (result.nextCallback() == this && this.toolTurnCount >= this.getMaxToolTurnCount()) {
+                            this.needAddTools = false;
+                        }
                         client.chat(result.nextCallback());
                     } else if (result.sideCallbacks().isEmpty()) {
                         this.markFinished();

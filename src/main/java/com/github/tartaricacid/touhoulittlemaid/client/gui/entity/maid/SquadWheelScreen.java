@@ -30,8 +30,8 @@ import org.lwjgl.glfw.GLFW;
 import java.util.List;
 
 public class SquadWheelScreen extends Screen {
-    private static final float INNER_RADIUS = 34.0F;
-    private static final float OUTER_RADIUS = 94.0F;
+    private static final float INNER_RADIUS = 38.0F;
+    private static final float OUTER_RADIUS = 108.0F;
     private static final int SECTOR_STEPS = 20;
     private static final int CHIP_WIDTH = 92;
     private static final int CHIP_HEIGHT = 24;
@@ -92,6 +92,11 @@ public class SquadWheelScreen extends Screen {
                     }
             ));
         }
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // Keep the live world crisp behind the tactical radial wheel (no 1.21 screen blur)
     }
 
     @Override

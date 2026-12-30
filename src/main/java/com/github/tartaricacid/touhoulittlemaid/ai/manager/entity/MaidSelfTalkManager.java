@@ -345,7 +345,9 @@ public class MaidSelfTalkManager {
         }
 
         EntityMaid partner = partners.get(this.maid.getRandom().nextInt(partners.size()));
-        int totalTurns = this.maid.getRandom().nextBoolean() ? 2 : 3;
+        int totalTurns = AIConfig.SELF_TALK_BANTER_TOOLS_ENABLED.get()
+                ? 3
+                : (this.maid.getRandom().nextBoolean() ? 2 : 3);
         UUID ownerUuid = owner.getUUID();
         long sessionId = BANTER_SESSION_SEQ.getAndIncrement();
         ActiveBanterSession session = new ActiveBanterSession(sessionId, System.currentTimeMillis());

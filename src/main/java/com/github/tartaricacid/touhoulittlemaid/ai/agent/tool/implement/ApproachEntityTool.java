@@ -18,7 +18,7 @@ import org.apache.commons.lang3.StringUtils;
 public class ApproachEntityTool implements ITool<ApproachEntityTool.Result> {
     public static final String TOOL_ID = "approach_entity";
     public static final double MAX_TRIGGER_DISTANCE = 24.0;
-    public static final double ARRIVAL_DISTANCE = 2.2;
+    public static final double ARRIVAL_DISTANCE = 2.8;
     public static final int APPROACH_TIMEOUT_TICKS = 200;
 
     private static final String TOOL_DESC = "Walk over to your owner or a nearby allied maid (max 24 blocks) without changing follow/home mode or work task.";

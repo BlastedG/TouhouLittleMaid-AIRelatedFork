@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.item.ItemKappaCompass;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SaveKappaCompassPackage;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.CommonComponents;
@@ -266,7 +267,9 @@ public class KappaCompassScreen extends Screen {
             drawScheduleRow(graphics, contentLeft + 4, y + 36, "message.touhou_little_maid.kappa_compass.sleep_area", sleepPos, 0x77AAFF);
         }
 
-        super.render(graphics, mouseX, mouseY, partialTick);
+        for (Renderable renderable : this.renderables) {
+            renderable.render(graphics, mouseX, mouseY, partialTick);
+        }
         for (var widget : this.renderables) {
             if (widget instanceof FlatColorButton button) {
                 button.renderToolTip(graphics, this, mouseX, mouseY);

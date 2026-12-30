@@ -83,15 +83,16 @@ public final class ClientSideLLMRequests {
     /**
      * 将一次请求派发给指定玩家的客户端。
      *
-     * @param player    女仆主人所在的玩家，由他的客户端执行请求
-     * @param siteId    站点 id，由客户端在本机配置中解析
-     * @param body      已序列化好的请求体
-     * @param streaming 本次请求是否启用 SSE 流式响应
-     * @param callback  聊天回调，响应回来后继续走正常流程
-     * @param client    发起本次请求的客户端实例，用于解析回传结果
+     * @param player           女仆主人所在的玩家，由他的客户端执行请求
+     * @param siteId           站点 id，由客户端在本机配置中解析
+     * @param body             已序列化好的请求体
+     * @param streaming        本次请求是否启用 SSE 流式响应
+     * @param allowTemperature 本次请求是否允许客户端按本地模型配置注入 temperature
+     * @param callback         聊天回调，响应回来后继续走正常流程
+     * @param client           发起本次请求的客户端实例，用于解析回传结果
      */
     public static void dispatch(ServerPlayer player, String siteId, String body, boolean streaming,
-                                LLMCallback callback, LLMOpenAIClient client) {
+                                boolean allowTemperature, LLMCallback callback, LLMOpenAIClient client) {
         // 超出数据包上限时直接失败，否则会在编码阶段抛异常，得到的是难以定位的报错
         if (ClientLLMRequestPacket.isBodyTooLarge(body)) {
             String message = "The request for site %s is too large to send to the client (%d bytes, limit %d)"
@@ -160,7 +161,7 @@ public final class ClientSideLLMRequests {
             client.handleResult(callback, response.statusCode(), response.body(), null, null);
         });
 
-        PacketDistributor.sendToPlayer(player, new ClientLLMRequestPacket(requestId, siteId, body));
+        PacketDistributor.sendToPlayer(player, new ClientLLMRequestPacket(requestId, siteId, body, allowTemperature));
     }
 
     public static void onProgressOnServer(ClientLLMProgressPacket message, IPayloadContext context) {

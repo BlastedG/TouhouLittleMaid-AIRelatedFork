@@ -10,6 +10,7 @@ import com.github.tartaricacid.touhoulittlemaid.network.message.SaveMaidBondPerk
 import com.google.common.collect.Lists;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -157,7 +158,9 @@ public class MaidBondScreen extends Screen {
         Component hint = Component.translatable("gui.touhou_little_maid.bond.care_hint").withStyle(ChatFormatting.GRAY);
         graphics.drawString(this.font, hint, this.panelLeft + 10, bottom - 19, 0xAAAAAA, false);
 
-        super.render(graphics, mouseX, mouseY, partialTick);
+        for (Renderable renderable : this.renderables) {
+            renderable.render(graphics, mouseX, mouseY, partialTick);
+        }
 
         if (hoveredPerk != null) {
             List<Component> tip = Lists.newArrayList(

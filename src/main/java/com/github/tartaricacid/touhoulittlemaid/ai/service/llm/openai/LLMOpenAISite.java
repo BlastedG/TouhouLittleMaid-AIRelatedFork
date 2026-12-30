@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.ai.service.SupportModelSelect;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMApiType;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMClient;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.LLMSite;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
@@ -14,8 +15,10 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 
 public class LLMOpenAISite implements LLMSite, SupportModelSelect {
     public static final String API_TYPE = LLMApiType.OPENAI.getName();
@@ -190,29 +193,65 @@ public class LLMOpenAISite implements LLMSite, SupportModelSelect {
         return this.modelEntries.get(id).isReasoning();
     }
 
+    @Nullable
+    public Double getModelTemperature(String id) {
+        ModelEntry entry = this.modelEntries.get(id);
+        return entry == null ? null : entry.temperature();
+    }
+
     /**
      * 因为部分 openai 模型是推理模型，采用了和旧版不兼容的接口，故需要复合类来表面其属性
      *
      * @param name        模型名
      * @param isReasoning 是否为推理模型，默认为 false
+     * @param temperature 可选的采样温度覆盖（null 表示跟随全局，-1 表示强制省略，0.0~2.0 表示显式发送）
      */
-    public record ModelEntry(String name, boolean isReasoning) {
+    public record ModelEntry(String name, boolean isReasoning, @Nullable Double temperature) {
+        public ModelEntry {
+            temperature = sanitizeTemperatureOverride(temperature);
+        }
+
         public ModelEntry(String name) {
-            this(name, false);
+            this(name, false, null);
+        }
+
+        public ModelEntry(String name, boolean isReasoning) {
+            this(name, isReasoning, null);
+        }
+
+        public boolean hasTemperatureOverride() {
+            return this.temperature != null;
+        }
+
+        public boolean hasCustomProperties() {
+            return this.isReasoning || this.temperature != null;
+        }
+
+        @Nullable
+        public static Double sanitizeTemperatureOverride(@Nullable Double raw) {
+            if (raw == null || !Double.isFinite(raw)) {
+                return null;
+            }
+            if (raw < AIConfig.TEMPERATURE_MIN) {
+                return AIConfig.TEMPERATURE_OMIT;
+            }
+            double clamped = Math.min(AIConfig.TEMPERATURE_MAX, raw);
+            return clamped == 0.0 ? 0.0 : clamped;
         }
     }
 
     public static class Serializer implements SerializableSite<LLMOpenAISite> {
-        // 复合对象: {name: string, reasoning: boolean}
+        // 复合对象: {name: string, reasoning?: boolean, temperature?: double}
         protected static final Codec<ModelEntry> MODEL_ENTRY_CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.fieldOf("name").forGetter(ModelEntry::name),
-                Codec.BOOL.fieldOf("reasoning").forGetter(ModelEntry::isReasoning)
-        ).apply(instance, ModelEntry::new));
+                Codec.BOOL.optionalFieldOf("reasoning", false).forGetter(ModelEntry::isReasoning),
+                Codec.DOUBLE.optionalFieldOf("temperature").forGetter(entry -> Optional.ofNullable(entry.temperature()))
+        ).apply(instance, (name, reasoning, temperature) -> new ModelEntry(name, reasoning, temperature.orElse(null))));
 
         // 单个模型：可以是 String 或 ModelEntry 对象
         protected static final Codec<ModelEntry> SINGLE_MODEL_CODEC = Codec.either(Codec.STRING, MODEL_ENTRY_CODEC).xmap(
                 either -> either.map(ModelEntry::new, Function.identity()),
-                entry -> entry.isReasoning() ? Either.right(entry) : Either.left(entry.name())
+                entry -> entry.hasCustomProperties() ? Either.right(entry) : Either.left(entry.name())
         );
 
         // 列表转 Map<String, ModelEntry> 的 Codec

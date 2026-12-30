@@ -5,10 +5,12 @@ import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.LLMOpenAIS
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.settings.AIChatSettingsHubScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.settings.AIChatSettingsLLMSiteScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.FlatColorButton;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ai.SaveLLMSitePacket;
 import com.github.tartaricacid.touhoulittlemaid.util.Rectangle;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Renderable;
@@ -21,8 +23,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.ai.Translations.*;
 import static net.minecraft.network.chat.CommonComponents.GUI_BACK;
@@ -32,6 +36,8 @@ public class LLMSiteEditorScreen extends Screen {
 
     private static final int BASE_WIDTH = 400;
     private static final int BASE_HEIGHT = 230;
+    private static final int TEMP_BOX_WIDTH = 42;
+    private static final Pattern TEMP_INPUT_PATTERN = Pattern.compile("-?[0-9]*\\.?[0-9]*");
 
     private final AIChatSettingsLLMSiteScreen parent;
     private final LLMSite sourceSite;
@@ -83,7 +89,7 @@ public class LLMSiteEditorScreen extends Screen {
         if (!this.createMode && this.sourceSite instanceof LLMOpenAISite site) {
             // 如果非创建模式，那么需要预先填充 models 字段
             site.modelEntries().forEach((id, entry) -> {
-                ModelRow modelRow = new ModelRow(entry.name(), entry.isReasoning());
+                ModelRow modelRow = new ModelRow(entry.name(), entry.isReasoning(), formatTemperature(entry.temperature()));
                 this.modelRows.add(modelRow);
             });
         }
@@ -127,7 +133,7 @@ public class LLMSiteEditorScreen extends Screen {
         int bottomY = this.startY + BASE_HEIGHT - 24;
 
         this.addRenderableWidget(new FlatColorButton(left, bottomY, 96, 20, ADD_MODEL_NAME, b -> {
-            this.modelRows.add(new ModelRow(StringUtils.EMPTY, false));
+            this.modelRows.add(new ModelRow(StringUtils.EMPTY, false, StringUtils.EMPTY));
             int visibleCount = this.getVisibleModelCount();
             this.modelScrollOffset = Math.max(0, this.modelRows.size() - visibleCount);
             this.init();
@@ -175,6 +181,11 @@ public class LLMSiteEditorScreen extends Screen {
             renderable.render(graphics, mouseX, mouseY, partialTick);
         }
 
+        if (this.isTemperatureTooltipHovered(mouseX, mouseY)) {
+            Component tip = Component.translatable("ai.touhou_little_maid.chat.settings.hub.model.temperature.tooltip");
+            graphics.renderTooltip(this.font, this.font.split(tip, 220), mouseX, mouseY);
+        }
+
         // 提示显示 2 秒
         if (System.currentTimeMillis() - this.tipTimestamp < 2000) {
             int x = this.startX + BASE_WIDTH - 155;
@@ -197,9 +208,13 @@ public class LLMSiteEditorScreen extends Screen {
     private void renderModelArea(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         int left = (int) this.modelArea.x;
         int top = (int) this.modelArea.y;
+        int right = (int) this.modelArea.right();
+        int tempLeft = this.getTempBoxLeft(right);
+        int nameBoxWidth = this.getNameBoxWidth(left, right);
 
         // 标题
         graphics.drawString(this.font, MODELS_NAME, left + 2, top - 12, LABEL_COLOR);
+        graphics.drawString(this.font, TEMPERATURE_NAME, tempLeft + 2, top - 12, LABEL_COLOR);
 
         // 确定滚动起始值
         int visibleCount = this.getVisibleModelCount();
@@ -209,16 +224,19 @@ public class LLMSiteEditorScreen extends Screen {
         }
 
         // 渲染模型列表
-        graphics.enableScissor(left, top - 2, (int) this.modelArea.right(), (int) this.modelArea.bottom() + 2);
+        graphics.enableScissor(left, top - 2, right, (int) this.modelArea.bottom() + 2);
         int startIndex = this.modelScrollOffset;
         int endIndex = Math.min(this.modelRows.size(), startIndex + visibleCount);
         for (int i = startIndex; i < endIndex; i++) {
             ModelRow row = this.modelRows.get(i);
             int rowY = top + 2 + (i - startIndex) * 22;
             if (row.nameBox != null) {
-                int rowLeft = (int) this.modelArea.x;
-                graphics.fill(rowLeft, rowY - 4, rowLeft + row.nameBox.getInnerWidth(), rowY + 20 - 4, 0xAA111111);
+                graphics.fill(left, rowY - 4, left + nameBoxWidth, rowY + 20 - 4, 0xAA111111);
                 row.nameBox.render(graphics, mouseX, mouseY, partialTick);
+            }
+            if (row.tempBox != null) {
+                graphics.fill(tempLeft, rowY - 4, tempLeft + TEMP_BOX_WIDTH, rowY + 20 - 4, 0xAA111111);
+                row.tempBox.render(graphics, mouseX, mouseY, partialTick);
             }
         }
         graphics.disableScissor();
@@ -334,7 +352,14 @@ public class LLMSiteEditorScreen extends Screen {
             if (StringUtils.isBlank(modelName) || !seen.add(modelName)) {
                 continue;
             }
-            models.add(new LLMOpenAISite.ModelEntry(modelName, row.reasoning()));
+            Double parsedTemperature;
+            try {
+                parsedTemperature = parseTemperature(row.temperatureText());
+            } catch (IllegalArgumentException e) {
+                this.showStatus(TEMPERATURE_INVALID);
+                return null;
+            }
+            models.add(new LLMOpenAISite.ModelEntry(modelName, row.reasoning(), parsedTemperature));
         }
         // 必须显式带上站点的三个能力标志，否则编辑任意字段（例如加一个模型）都会把它们重置为 false：
         // has_thinking_field / uses_reasoning_object 会改变请求参数形态（可能导致网关 400），
@@ -360,18 +385,28 @@ public class LLMSiteEditorScreen extends Screen {
         int left = (int) this.modelArea.x;
         int top = (int) this.modelArea.y;
         int right = (int) this.modelArea.right();
+        int tempLeft = this.getTempBoxLeft(right);
+        int nameBoxWidth = this.getNameBoxWidth(left, right);
 
         for (int i = startIndex; i < endIndex; i++) {
             int rowY = top + 3 + (i - startIndex) * 22;
-            int inputWidth = this.supportsReasoning ? BASE_WIDTH - 100 : BASE_WIDTH - 38;
             ModelRow row = this.modelRows.get(i);
 
             String preValue = row.name();
-            row.nameBox = new EditBox(this.font, left + 6, rowY + 2, inputWidth - 12, 16, Component.empty());
+            row.nameBox = new EditBox(this.font, left + 6, rowY + 2, nameBoxWidth - 10, 16, Component.empty());
             row.nameBox.setMaxLength(512);
             row.nameBox.setBordered(false);
             row.nameBox.setValue(preValue);
             this.addWidget(row.nameBox);
+
+            String preTemp = row.temperatureText();
+            row.tempBox = new EditBox(this.font, tempLeft + 4, rowY + 2, TEMP_BOX_WIDTH - 8, 16, TEMPERATURE_NAME);
+            row.tempBox.setMaxLength(8);
+            row.tempBox.setBordered(false);
+            row.tempBox.setFilter(s -> s.isEmpty() || TEMP_INPUT_PATTERN.matcher(s).matches());
+            row.tempBox.setHint(Component.literal("--").withStyle(ChatFormatting.DARK_GRAY));
+            row.tempBox.setValue(preTemp);
+            this.addWidget(row.tempBox);
 
             if (this.supportsReasoning) {
                 String key = row.reasoning ? "ai.touhou_little_maid.chat.settings.hub.model.reasoning" : "ai.touhou_little_maid.chat.settings.hub.model.normal";
@@ -391,6 +426,64 @@ public class LLMSiteEditorScreen extends Screen {
         }
     }
 
+    private int getTempBoxLeft(int right) {
+        return this.supportsReasoning ? right - 130 : right - 68;
+    }
+
+    private int getNameBoxWidth(int left, int right) {
+        return this.getTempBoxLeft(right) - left - 2;
+    }
+
+    private boolean isTemperatureTooltipHovered(int mouseX, int mouseY) {
+        if (this.modelArea == null) {
+            return false;
+        }
+        int right = (int) this.modelArea.right();
+        int tempLeft = this.getTempBoxLeft(right);
+        if (mouseX < tempLeft || mouseX >= tempLeft + TEMP_BOX_WIDTH) {
+            return false;
+        }
+        int top = (int) this.modelArea.y;
+        if (mouseY >= top - 14 && mouseY < top - 2) {
+            return true;
+        }
+        int visibleCount = this.getVisibleModelCount();
+        int endIndex = Math.min(this.modelRows.size(), this.modelScrollOffset + visibleCount);
+        for (int i = this.modelScrollOffset; i < endIndex; i++) {
+            int rowY = top + 2 + (i - this.modelScrollOffset) * 22;
+            if (mouseY >= rowY - 4 && mouseY < rowY + 16) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String formatTemperature(@Nullable Double temperature) {
+        if (temperature == null) {
+            return StringUtils.EMPTY;
+        }
+        if (temperature < AIConfig.TEMPERATURE_MIN) {
+            return "-1";
+        }
+        if (temperature == 0.0) {
+            return "0";
+        }
+        return BigDecimal.valueOf(temperature).stripTrailingZeros().toPlainString();
+    }
+
+    @Nullable
+    private static Double parseTemperature(String raw) {
+        String trimmed = StringUtils.trimToEmpty(raw);
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        double value = Double.parseDouble(trimmed);
+        if (!Double.isFinite(value) || value < AIConfig.TEMPERATURE_OMIT || value > AIConfig.TEMPERATURE_MAX) {
+            throw new IllegalArgumentException("Temperature out of range: " + trimmed);
+        }
+        return value;
+    }
+
     private int getVisibleModelCount() {
         return (int) Math.max(1, (this.modelArea.h - 4) / 22);
     }
@@ -405,19 +498,26 @@ public class LLMSiteEditorScreen extends Screen {
          * nameBox 创建前的初始值缓冲，一旦 nameBox 存在就不再使用
          */
         private final String initialName;
+        private final String initialTemperature;
 
         private boolean reasoning;
         private EditBox nameBox;
+        private EditBox tempBox;
         private FlatColorButton toggleButton;
         private FlatColorButton deleteButton;
 
-        private ModelRow(String name, boolean reasoning) {
+        private ModelRow(String name, boolean reasoning, String temperature) {
             this.initialName = name;
             this.reasoning = reasoning;
+            this.initialTemperature = temperature;
         }
 
         private String name() {
             return this.nameBox != null ? this.nameBox.getValue() : this.initialName;
+        }
+
+        private String temperatureText() {
+            return this.tempBox != null ? this.tempBox.getValue() : this.initialTemperature;
         }
 
         private boolean reasoning() {

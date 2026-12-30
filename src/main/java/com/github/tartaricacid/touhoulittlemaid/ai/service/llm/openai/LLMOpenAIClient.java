@@ -48,6 +48,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
@@ -68,6 +69,33 @@ public class LLMOpenAIClient implements LLMClient {
     private static final Set<String> STREAM_OPTIONS_UNSUPPORTED = ConcurrentHashMap.newKeySet();
     private static final Set<String> STREAMING_UNSUPPORTED = ConcurrentHashMap.newKeySet();
     private static final Set<String> OPENROUTER_NATIVE_SEARCH_UNSUPPORTED = ConcurrentHashMap.newKeySet();
+    private static final Set<String> TEMPERATURE_UNSUPPORTED = ConcurrentHashMap.newKeySet();
+    private static final List<String> TEMPERATURE_REJECTION_INDICATORS = List.of(
+            "unsupported",
+            "not support",
+            "does not support",
+            "not allowed",
+            "only",
+            "invalid",
+            "must be",
+            "cannot",
+            "can't",
+            "may only",
+            "should be",
+            "out of range",
+            "between",
+            "less than",
+            "greater than",
+            "expected",
+            "rejected",
+            "forbidden",
+            "unknown field",
+            "unrecognized",
+            "unexpected",
+            "\"param\":\"temperature\"",
+            "\"param\": \"temperature\"",
+            "thinking"
+    );
 
     protected final HttpClient httpClient;
     protected final LLMOpenAISite site;
@@ -101,6 +129,8 @@ public class LLMOpenAIClient implements LLMClient {
         if (maxCompletionTokens > 0) {
             chatCompletion.setMaxCompletionTokens(maxCompletionTokens);
         }
+
+        boolean allowClientTemperature = this.applyTemperature(chatCompletion, model, callback);
 
         boolean supportsReasoningDetails = this.supportsReasoningDetails();
 
@@ -187,7 +217,7 @@ public class LLMOpenAIClient implements LLMClient {
                 TouhouLittleMaid.LOGGER.info(
                         "Dispatching LLM request to the client of {} for site {} (maid {})",
                         owner.getScoreboardName(), this.site.id(), maid.getId());
-                ClientSideLLMRequests.dispatch(owner, this.site.id(), requestBody, useStreaming, callback, this);
+                ClientSideLLMRequests.dispatch(owner, this.site.id(), requestBody, useStreaming, allowClientTemperature, callback, this);
                 return;
             }
             // 没有在线的主人可以代劳，退回服务端直接请求。
@@ -330,6 +360,77 @@ public class LLMOpenAIClient implements LLMClient {
         return effort.wire();
     }
 
+    public static double normalizeTemperature(double value) {
+        double clamped = Math.max(AIConfig.TEMPERATURE_MIN, Math.min(AIConfig.TEMPERATURE_MAX, value));
+        return clamped == 0.0 ? 0.0 : clamped;
+    }
+
+    public static boolean isTemperatureRejection(int statusCode, @Nullable String body) {
+        if ((statusCode != 400 && statusCode != 422) || body == null) {
+            return false;
+        }
+        String lower = body.toLowerCase(Locale.ROOT);
+        if (!lower.contains("temperature")) {
+            return false;
+        }
+        for (String indicator : TEMPERATURE_REJECTION_INDICATORS) {
+            if (lower.contains(indicator)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    protected Double getGlobalChatTemperature() {
+        return AIConfig.getChatTemperature();
+    }
+
+    @Nullable
+    protected Double resolveTemperature(@Nullable String model, boolean allowTemperature) {
+        if (!allowTemperature) {
+            return null;
+        }
+        Double modelOverride = model == null ? null : this.site.getModelTemperature(model);
+        if (modelOverride != null) {
+            return modelOverride < AIConfig.TEMPERATURE_MIN ? null : normalizeTemperature(modelOverride);
+        }
+        Double global = this.getGlobalChatTemperature();
+        if (global == null || !Double.isFinite(global) || global < AIConfig.TEMPERATURE_MIN) {
+            return null;
+        }
+        return normalizeTemperature(global);
+    }
+
+    protected boolean applyTemperature(ChatCompletion chatCompletion, String model, LLMCallback callback) {
+        Double resolved = this.resolveTemperature(model, callback.allowTemperature());
+        if (resolved == null) {
+            callback.markRequestTemperatureState(null, null);
+            return callback.allowTemperature() && !callback.isTemperatureDisabledForAttempt();
+        }
+        String cacheKey = this.temperatureCacheKey(model, resolved);
+        if (callback.isTemperatureDisabledForAttempt() || TEMPERATURE_UNSUPPORTED.contains(cacheKey)) {
+            callback.markRequestTemperatureState(null, null);
+            return false;
+        }
+        chatCompletion.setTemperature(resolved);
+        callback.markRequestTemperatureState(resolved, cacheKey);
+        return true;
+    }
+
+    private String temperatureCacheKey(@Nullable String model, double temperature) {
+        String effectiveReasoningKey = (this.site.isReasoningModel(model) || isGpt56Model(model))
+                ? StringUtils.defaultString(this.resolveReasoningEffort(model), "omit")
+                : "";
+        return StringUtils.defaultString(this.site.id()).toLowerCase(Locale.ROOT)
+               + "\0"
+               + StringUtils.defaultString(model).toLowerCase(Locale.ROOT)
+               + "\0"
+               + effectiveReasoningKey.toLowerCase(Locale.ROOT)
+               + "\0"
+               + Double.doubleToLongBits(temperature);
+    }
+
     protected OpenRouterWebSearchEngine getOpenRouterWebSearchEngine() {
         return AIConfig.getOpenRouterWebSearchEngine();
     }
@@ -438,6 +539,14 @@ public class LLMOpenAIClient implements LLMClient {
             return;
         }
 
+        if (throwable == null
+            && !callback.isTemperatureDisabledForAttempt()
+            && (callback.wasLastRequestTemperatureSent() || (this.site.clientSide() && callback.allowTemperature()))
+            && isTemperatureRejection(statusCode, body)) {
+            this.disableTemperatureAndRetry(callback, formatHttpFailureReason(statusCode, body));
+            return;
+        }
+
         if (throwable != null) {
             String reason = StringUtils.isNotBlank(throwable.getMessage())
                     ? throwable.getMessage()
@@ -508,6 +617,15 @@ public class LLMOpenAIClient implements LLMClient {
                 && !"error".equals(finishReason)
                 && (firstChoice.hasToolCall() || StringUtils.isNotBlank(firstChoice.getContent()))) {
                 OPENROUTER_NATIVE_SEARCH_UNSUPPORTED.add(streamCacheKey(this.site.id(), effectiveModel));
+            }
+            if (callback.isTemperatureDisabledForAttempt()
+                && !callback.wasLastRequestTemperatureSent()
+                && !"error".equals(finishReason)
+                && (firstChoice.hasToolCall() || StringUtils.isNotBlank(firstChoice.getContent()))) {
+                String rejectedKey = callback.getRejectedTemperatureCacheKey();
+                if (StringUtils.isNotBlank(rejectedKey)) {
+                    TEMPERATURE_UNSUPPORTED.add(rejectedKey);
+                }
             }
             if (firstChoice.hasToolCall()) {
                 callback.onFunctionCall(firstChoice, this);
@@ -844,6 +962,26 @@ public class LLMOpenAIClient implements LLMClient {
         this.chat(callback);
     }
 
+    private void disableTemperatureAndRetry(LLMCallback callback, String reason) {
+        String currentModel = callback.resolveEffectiveModel(this.site, callback.getChatManager().getLLMModel());
+        String safeSiteId = StringUtils.defaultString(this.site.id());
+        String safeCurrentModel = StringUtils.defaultString(currentModel);
+        String safeReason = StringUtils.defaultString(reason, "unknown error");
+        @Nullable Double rejectedTemp = callback.getLastRequestTemperature();
+        @Nullable String rejectedCacheKey = callback.getLastTemperatureCacheKey();
+        callback.disableTemperatureForCurrentAttempt(rejectedCacheKey);
+        TouhouLittleMaid.LOGGER.warn("LLM endpoint {}/{} rejected temperature={} ({}); retrying without temperature",
+                safeSiteId, safeCurrentModel, rejectedTemp, safeReason);
+        EntityMaid maid = callback.getMaid();
+        if (!callback.isSubagent() && maid != null && maid.getOwner() instanceof ServerPlayer owner) {
+            owner.sendSystemMessage(Component.translatable(
+                    "ai.touhou_little_maid.chat.llm.temperature_fallback_notice",
+                    safeSiteId, safeCurrentModel, safeReason
+            ).withStyle(ChatFormatting.YELLOW));
+        }
+        this.chat(callback);
+    }
+
     private static String streamCacheKey(@Nullable String siteId, @Nullable String model) {
         return StringUtils.defaultString(siteId).toLowerCase(Locale.ROOT)
                + "\0"
@@ -852,5 +990,9 @@ public class LLMOpenAIClient implements LLMClient {
 
     static void clearOpenRouterNativeSearchCacheForTest() {
         OPENROUTER_NATIVE_SEARCH_UNSUPPORTED.clear();
+    }
+
+    static void clearTemperatureUnsupportedCacheForTest() {
+        TEMPERATURE_UNSUPPORTED.clear();
     }
 }

@@ -166,6 +166,15 @@ public class GlobalAIIntegration {
                     AIConfig.MAX_COMPLETION_TOKENS.save();
                 }).build());
 
+        builder.add(entryBuilder.startDoubleField(Component.translatable("config.touhou_little_maid.global_ai.chat_temperature"),
+                        AIConfig.CHAT_TEMPERATURE.get())
+                .setDefaultValue(AIConfig.TEMPERATURE_OMIT).setMin(AIConfig.TEMPERATURE_OMIT).setMax(AIConfig.TEMPERATURE_MAX)
+                .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.chat_temperature.tooltip"))
+                .setSaveConsumer(s -> {
+                    AIConfig.CHAT_TEMPERATURE.set(s);
+                    AIConfig.CHAT_TEMPERATURE.save();
+                }).build());
+
         builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.llm_streaming_enabled"), AIConfig.LLM_STREAMING_ENABLED.get())
                 .setDefaultValue(true)
                 .setTooltip(Component.translatable("config.touhou_little_maid.global_ai.llm_streaming_enabled.tooltip"))

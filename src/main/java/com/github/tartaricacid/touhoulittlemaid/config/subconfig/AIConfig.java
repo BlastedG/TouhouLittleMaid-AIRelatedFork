@@ -5,9 +5,14 @@ import com.github.tartaricacid.touhoulittlemaid.ai.service.stt.STTApiType;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.StringUtils;
 
+import javax.annotation.Nullable;
+
 public class AIConfig {
     private static final String TRANSLATE_KEY = "config.touhou_little_maid.global_ai";
     private static final int TOKEN_LIMIT_K_UNIT = 1024;
+    public static final double TEMPERATURE_OMIT = -1.0;
+    public static final double TEMPERATURE_MIN = 0.0;
+    public static final double TEMPERATURE_MAX = 2.0;
 
     public static ModConfigSpec.BooleanValue LLM_ENABLED;
     public static ModConfigSpec.BooleanValue AUTO_GEN_SETTING_ENABLED;
@@ -26,6 +31,7 @@ public class AIConfig {
     public static ModConfigSpec.ConfigValue<String> STT_PROXY_ADDRESS;
     public static ModConfigSpec.EnumValue<ReasoningEffort> REASONING_EFFORT;
     public static ModConfigSpec.IntValue MAX_COMPLETION_TOKENS;
+    public static ModConfigSpec.DoubleValue CHAT_TEMPERATURE;
     public static ModConfigSpec.BooleanValue LLM_STREAMING_ENABLED;
     public static ModConfigSpec.BooleanValue LLM_SHOW_REASONING_PREVIEW;
     public static ModConfigSpec.EnumValue<OpenRouterWebSearchEngine> OPEN_ROUTER_WEB_SEARCH_ENGINE;
@@ -94,6 +100,13 @@ public class AIConfig {
                       + "can make the model spend everything on reasoning and return an empty reply.")
                 .translation(translateKey("max_completion_tokens"));
         MAX_COMPLETION_TOKENS = builder.defineInRange("MaxCompletionTokens", 0, 0, Integer.MAX_VALUE);
+
+        builder.comment("Sampling temperature for dialogue/roleplay LLM requests (player chat, self-talk, banter). "
+                      + "Valid range is 0.0 to 2.0; any negative value (default -1.0) omits the temperature field so the provider default is used. "
+                      + "Utility sub-agents (history summary, web search, grounded answers, auto-gen settings) do not send this value. "
+                      + "Can be overridden per model in the LLM Site Editor.")
+                .translation(translateKey("chat_temperature"));
+        CHAT_TEMPERATURE = builder.defineInRange("ChatTemperature", TEMPERATURE_OMIT, TEMPERATURE_OMIT, TEMPERATURE_MAX);
 
         builder.comment("Whether to use OpenAI-compatible SSE streaming for LLM requests (resets timeout per received chunk and automatically falls back if a model rejects streaming)")
                 .translation(translateKey("llm_streaming_enabled"));
@@ -177,6 +190,16 @@ public class AIConfig {
      */
     public static int getMaxCompletionTokens() {
         return MAX_COMPLETION_TOKENS.get();
+    }
+
+    @Nullable
+    public static Double getChatTemperature() {
+        double value = CHAT_TEMPERATURE.get();
+        if (!Double.isFinite(value) || value < TEMPERATURE_MIN) {
+            return null;
+        }
+        double clamped = Math.min(TEMPERATURE_MAX, value);
+        return clamped == 0.0 ? 0.0 : clamped;
     }
 
     public static boolean isLLMStreamingEnabled() {

@@ -55,6 +55,12 @@ public class ChatCompletion {
     private Integer maxCompletionTokens = null;
 
     /**
+     * 采样温度（0.0 ~ 2.0）。默认不发送，由模型服务端使用自身默认值。
+     */
+    @SerializedName("temperature")
+    private Double temperature = null;
+
+    /**
      * OpenAI / 兼容网关的联网搜索选项
      */
     @SerializedName("web_search_options")
@@ -206,6 +212,11 @@ public class ChatCompletion {
 
     public ChatCompletion setMaxCompletionTokens(int maxCompletionTokens) {
         this.maxCompletionTokens = maxCompletionTokens;
+        return this;
+    }
+
+    public ChatCompletion setTemperature(@Nullable Double temperature) {
+        this.temperature = temperature;
         return this;
     }
 

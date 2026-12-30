@@ -57,6 +57,10 @@ public class Message {
             }
             return cleaned.trim();
         }
+        int strayCloseIdx = trimmed.lastIndexOf("</think>");
+        if (strayCloseIdx >= 0 && !trimmed.substring(0, strayCloseIdx).contains("<think>")) {
+            return trimmed.substring(strayCloseIdx + "</think>".length()).trim();
+        }
         return content;
     }
 

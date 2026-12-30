@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.ai.service.llm;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.site.AvailableSites;
+import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.LLMOpenAIClient;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.LLMOpenAISite;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.llm.openai.OpenAIStreamingHttp;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
@@ -46,7 +47,7 @@ public final class ClientSideLLMExecutor {
     private ClientSideLLMExecutor() {
     }
 
-    public static void execute(UUID requestId, String siteId, String body) {
+    public static void execute(UUID requestId, String siteId, String body, boolean allowTemperature) {
         LLMSite site = AvailableSites.getLLMSite(siteId);
         if (site != null && !site.clientSide()) {
             TouhouLittleMaid.LOGGER.warn("Refused non-client-side LLM site on client: {}", siteId);
@@ -62,7 +63,7 @@ public final class ClientSideLLMExecutor {
             return;
         }
 
-        PreparedRequestBody prepared = prepareRequestBody(openAISite, body);
+        PreparedRequestBody prepared = prepareRequestBody(openAISite, body, allowTemperature);
         String effectiveBody = prepared.body();
         boolean streaming = prepared.streaming();
 
@@ -163,16 +164,16 @@ public final class ClientSideLLMExecutor {
                 });
     }
 
-    private record PreparedRequestBody(String body, boolean streaming) {
+    record PreparedRequestBody(String body, boolean streaming) {
     }
 
     /**
-     * 仅解析一次请求体 JSON：同时读取 stream 标志并按客户端本地配置补齐 Reasoning 参数。
+     * 仅解析一次请求体 JSON：同时读取 stream 标志并按客户端本地配置补齐 Reasoning 与 Temperature 参数。
      * <p>
-     * 客户端侧站点的模型列表与 Reasoning 开关保存在玩家本地（{@code saveLocalLLMSite}），
-     * 专用服务端构建请求体时可能看不到玩家在本地对模型 Reasoning 属性的修改。
+     * 客户端侧站点的模型列表、Reasoning 开关与温度覆盖保存在玩家本地（{@code saveLocalLLMSite}），
+     * 专用服务端构建请求体时可能看不到玩家在本地对这些属性的修改。
      */
-    private static PreparedRequestBody prepareRequestBody(LLMOpenAISite openAISite, String body) {
+    static PreparedRequestBody prepareRequestBody(LLMOpenAISite openAISite, String body, boolean allowTemperature) {
         try {
             JsonElement parsed = JsonParser.parseString(body);
             if (!parsed.isJsonObject()) {
@@ -181,28 +182,50 @@ public final class ClientSideLLMExecutor {
             JsonObject json = parsed.getAsJsonObject();
             boolean streaming = GsonHelper.getAsBoolean(json, "stream", false);
             String model = GsonHelper.getAsString(json, "model", StringUtils.EMPTY);
-            if (!openAISite.isReasoningModel(model)
-                || json.has("reasoning_effort")
-                || json.has("reasoning")
-                || json.has("thinking")) {
-                return new PreparedRequestBody(body, streaming);
+            boolean modified = false;
+
+            if (openAISite.isReasoningModel(model)
+                && !json.has("reasoning_effort")
+                && !json.has("reasoning")
+                && !json.has("thinking")) {
+                ReasoningEffort effort = AIConfig.getReasoningEffort();
+                if (effort != null && effort != ReasoningEffort.OMIT) {
+                    if (openAISite.hasThinkingField()) {
+                        JsonObject thinking = new JsonObject();
+                        thinking.addProperty("type", effort == ReasoningEffort.NONE ? "disabled" : "enabled");
+                        json.add("thinking", thinking);
+                    } else if (openAISite.usesReasoningObject()) {
+                        JsonObject reasoning = new JsonObject();
+                        reasoning.addProperty("effort", effort.wire());
+                        json.add("reasoning", reasoning);
+                    } else {
+                        json.addProperty("reasoning_effort", effort.wire());
+                    }
+                    modified = true;
+                }
             }
-            ReasoningEffort effort = AIConfig.getReasoningEffort();
-            if (effort == null || effort == ReasoningEffort.OMIT) {
-                return new PreparedRequestBody(body, streaming);
-            }
-            if (openAISite.hasThinkingField()) {
-                JsonObject thinking = new JsonObject();
-                thinking.addProperty("type", effort == ReasoningEffort.NONE ? "disabled" : "enabled");
-                json.add("thinking", thinking);
-            } else if (openAISite.usesReasoningObject()) {
-                JsonObject reasoning = new JsonObject();
-                reasoning.addProperty("effort", effort.wire());
-                json.add("reasoning", reasoning);
+
+            if (!allowTemperature) {
+                if (json.has("temperature")) {
+                    json.remove("temperature");
+                    modified = true;
+                }
             } else {
-                json.addProperty("reasoning_effort", effort.wire());
+                Double localTemp = openAISite.getModelTemperature(model);
+                if (localTemp != null) {
+                    if (localTemp < AIConfig.TEMPERATURE_MIN) {
+                        if (json.has("temperature")) {
+                            json.remove("temperature");
+                            modified = true;
+                        }
+                    } else {
+                        json.addProperty("temperature", LLMOpenAIClient.normalizeTemperature(localTemp));
+                        modified = true;
+                    }
+                }
             }
-            return new PreparedRequestBody(LLMClient.GSON.toJson(json), streaming);
+
+            return new PreparedRequestBody(modified ? LLMClient.GSON.toJson(json) : body, streaming);
         } catch (Exception ignored) {
             return new PreparedRequestBody(body, false);
         }

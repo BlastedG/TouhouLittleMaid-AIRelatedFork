@@ -60,7 +60,7 @@ import java.util.UUID;
 public class GiveItemTool implements ITool<GiveItemTool.Result> {
     public static final String TOOL_ID = "give_item";
     public static final double MAX_TRIGGER_DISTANCE = 16.0;
-    public static final double DELIVERY_DISTANCE = 2.0;
+    public static final double DELIVERY_DISTANCE = 2.8;
     public static final int DELIVERY_TIMEOUT_TICKS = 200;
 
     private static final double TARGET_SEARCH_RADIUS = 32.0;

@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.implement;
 
 import com.github.tartaricacid.touhoulittlemaid.ai.agent.tool.ITool;
+import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.BanterCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.LLMCallback;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.function.schema.parameter.ObjectParameter;
 import com.github.tartaricacid.touhoulittlemaid.ai.service.function.schema.parameter.Parameter;
@@ -102,13 +103,19 @@ public class EquipItemTool implements ITool<EquipItemTool.Result> {
             String msg = "all_armor".equals(slotKey)
                     ? this.unequipAllArmor(maid, query)
                     : this.unequipSingleSlot(maid, parseSlot(slotKey), query);
+            if (callback instanceof BanterCallback banterCallback && msg.startsWith("Unequipped ")) {
+                banterCallback.recordPerformedAction(msg.replaceFirst("^Unequipped ", "put away ").replaceFirst("\\.$", ""));
+            }
             return callback.addToolResult(msg, toolCallId);
         }
 
-        if ("all_armor".equals(slotKey)) {
-            return callback.addToolResult(equipAllArmor(maid, query), toolCallId);
+        String msg = "all_armor".equals(slotKey)
+                ? equipAllArmor(maid, query)
+                : this.equipSingleSlot(maid, parseSlot(slotKey), result.itemName(), query);
+        if (callback instanceof BanterCallback banterCallback && msg.startsWith("Equipped ")) {
+            banterCallback.recordPerformedAction(msg.replaceFirst("^Equipped ", "equipped ").replaceFirst("\\.$", ""));
         }
-        return callback.addToolResult(this.equipSingleSlot(maid, parseSlot(slotKey), result.itemName(), query), toolCallId);
+        return callback.addToolResult(msg, toolCallId);
     }
 
     @Override

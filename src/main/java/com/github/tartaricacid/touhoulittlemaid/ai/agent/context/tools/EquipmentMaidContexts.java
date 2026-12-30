@@ -111,9 +111,40 @@ public final class EquipmentMaidContexts {
             lines.add("- %s armor: %s".formatted(labelPrefix, StringUtils.join(armor, LIST_SEPARATORS)));
         }
         String backpack = summarizeForPrompt(collectBackpack(target, DetailLevel.NAME_ONLY));
+        String spaceNote = formatBackpackSpaceNote(target);
         if (StringUtils.isNotBlank(backpack)) {
-            lines.add("- %s backpack: %s".formatted(labelPrefix, backpack));
+            lines.add("- %s backpack: %s %s".formatted(labelPrefix, backpack, spaceNote));
+        } else {
+            lines.add("- %s backpack: %s %s".formatted(labelPrefix, EMPTY, spaceNote));
         }
+    }
+
+    public static int countFreeBackpackSlots(EntityMaid maid) {
+        var backpack = maid.getAvailableBackpackInv();
+        int free = 0;
+        for (int i = 0; i < backpack.getSlots(); i++) {
+            if (backpack.getStackInSlot(i).isEmpty()) {
+                free++;
+            }
+        }
+        return free;
+    }
+
+    public static int getTotalBackpackSlots(EntityMaid maid) {
+        return maid.getAvailableBackpackInv().getSlots();
+    }
+
+    public static String formatSlotSpaceNote(int freeSlots, int totalSlots) {
+        int total = Math.max(0, totalSlots);
+        int free = Math.max(0, Math.min(freeSlots, total));
+        if (free == 0 && total > 0) {
+            return "(0/%d slots free, FULL)".formatted(total);
+        }
+        return "(%d/%d slots free)".formatted(free, total);
+    }
+
+    public static String formatBackpackSpaceNote(EntityMaid maid) {
+        return formatSlotSpaceNote(countFreeBackpackSlots(maid), getTotalBackpackSlots(maid));
     }
 
     private static final class MainHandItemContext extends AbstractMaidContext {
@@ -154,7 +185,13 @@ public final class EquipmentMaidContexts {
             appendSection(sections, "Main-hand", collectMainHand(maid, DetailLevel.FULL));
             appendSection(sections, "Off-hand", collectOffHand(maid, DetailLevel.FULL));
             appendSection(sections, "Armor", collectArmor(maid, DetailLevel.FULL));
-            appendSection(sections, "Backpack", collectBackpack(maid, DetailLevel.FULL));
+            List<String> backpackItems = collectBackpack(maid, DetailLevel.FULL);
+            String backpackSpace = formatBackpackSpaceNote(maid);
+            if (!backpackItems.isEmpty()) {
+                sections.add("Backpack %s: %s".formatted(backpackSpace, StringUtils.join(backpackItems, LIST_SEPARATORS)));
+            } else {
+                sections.add("Backpack %s: %s".formatted(backpackSpace, EMPTY));
+            }
             appendSection(sections, "Baubles", collectBaubles(maid, DetailLevel.FULL));
             appendSection(sections, "Curios", collectCurios(maid, DetailLevel.FULL));
             if (sections.isEmpty()) {
@@ -201,7 +238,12 @@ public final class EquipmentMaidContexts {
 
         @Override
         public String getValue(EntityMaid maid) {
-            return summarizeForPrompt(collectBackpack(maid, DetailLevel.NAME_ONLY));
+            String items = summarizeForPrompt(collectBackpack(maid, DetailLevel.NAME_ONLY));
+            String spaceNote = formatBackpackSpaceNote(maid);
+            if (StringUtils.isBlank(items)) {
+                return EMPTY + " " + spaceNote;
+            }
+            return items + " " + spaceNote;
         }
     }
 

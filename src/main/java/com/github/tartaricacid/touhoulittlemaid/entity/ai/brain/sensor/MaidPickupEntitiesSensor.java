@@ -38,13 +38,20 @@ public class MaidPickupEntitiesSensor extends Sensor<EntityMaid> {
         } else {
             aabb = maid.getBoundingBox().inflate(radius, VERTICAL_SEARCH_RANGE, radius);
         }
-        List<Entity> allEntities = worldIn.getEntitiesOfClass(Entity.class, aabb, Entity::isAlive);
+        List<Entity> allEntities = worldIn.getEntitiesOfClass(Entity.class, aabb, e -> e.isAlive() && maid.canPickup(e, true));
+        if (allEntities.isEmpty()) {
+            maid.getBrain().eraseMemory(InitEntities.VISIBLE_PICKUP_ENTITIES.get());
+            return;
+        }
         allEntities.sort(Comparator.comparingDouble(maid::distanceToSqr));
         List<Entity> optional = allEntities.stream()
-                .filter(e -> maid.canPickup(e, true))
                 .filter(e -> e.closerThan(maid, radius + 1))
                 .filter(e -> maid.isWithinRestriction(e.blockPosition()))
                 .filter(maid::hasLineOfSight).collect(Collectors.toList());
-        maid.getBrain().setMemory(InitEntities.VISIBLE_PICKUP_ENTITIES.get(), optional);
+        if (optional.isEmpty()) {
+            maid.getBrain().eraseMemory(InitEntities.VISIBLE_PICKUP_ENTITIES.get());
+        } else {
+            maid.getBrain().setMemory(InitEntities.VISIBLE_PICKUP_ENTITIES.get(), optional);
+        }
     }
 }

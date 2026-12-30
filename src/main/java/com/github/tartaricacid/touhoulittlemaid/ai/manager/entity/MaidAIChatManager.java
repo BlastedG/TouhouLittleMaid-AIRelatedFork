@@ -48,6 +48,7 @@ import org.apache.logging.log4j.core.lookup.StrSubstitutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -482,11 +483,43 @@ public final class MaidAIChatManager extends MaidAIChatData {
             boolean includeEquipped,
             boolean banterMode
     ) {
+        this.schedulePendingItemDelivery(
+                recipientUuid, recipientIsMaid, List.of(new DeliveryItem(itemName, count)), includeEquipped, banterMode
+        );
+    }
+
+    public void schedulePendingItemDelivery(
+            UUID recipientUuid,
+            boolean recipientIsMaid,
+            List<DeliveryItem> items,
+            boolean includeEquipped,
+            boolean banterMode
+    ) {
+        List<DeliveryItem> validItems = new ArrayList<>();
+        if (items != null) {
+            for (DeliveryItem item : items) {
+                if (item != null && StringUtils.isNotBlank(item.itemName()) && item.count() != 0) {
+                    validItems.add(item);
+                }
+            }
+        }
+        if (validItems.isEmpty()) {
+            return;
+        }
+        if (this.pendingItemDelivery != null
+            && this.pendingItemDelivery.recipientUuid.equals(recipientUuid)
+            && this.pendingItemDelivery.recipientIsMaid == recipientIsMaid
+            && this.pendingItemDelivery.includeEquipped == includeEquipped
+            && this.pendingItemDelivery.banterMode == banterMode) {
+            this.pendingItemDelivery.items.addAll(validItems);
+            this.pendingItemDelivery.remainingTicks = GiveItemTool.DELIVERY_TIMEOUT_TICKS;
+            return;
+        }
         this.pendingApproach = null;
         this.pendingWorkstationAction = null;
         this.pendingLeadOwner = null;
         this.pendingItemDelivery = new PendingItemDelivery(
-                recipientUuid, recipientIsMaid, itemName, count, includeEquipped, banterMode, GiveItemTool.DELIVERY_TIMEOUT_TICKS
+                recipientUuid, recipientIsMaid, validItems, includeEquipped, banterMode, GiveItemTool.DELIVERY_TIMEOUT_TICKS
         );
         LivingEntity recipient = this.resolveEntityTarget(recipientUuid, recipientIsMaid);
         if (recipient != null) {
@@ -506,11 +539,21 @@ public final class MaidAIChatManager extends MaidAIChatData {
     }
 
     public void schedulePendingWorkstationAction(BlockPos blockPos, Runnable onArrive) {
+        BlockPos immutablePos = blockPos.immutable();
+        if (this.pendingWorkstationAction != null && this.pendingWorkstationAction.blockPos.equals(immutablePos)) {
+            Runnable prev = this.pendingWorkstationAction.onArrive;
+            Runnable combined = () -> {
+                prev.run();
+                onArrive.run();
+            };
+            this.pendingWorkstationAction = new PendingWorkstationAction(immutablePos, combined, 260);
+            return;
+        }
         this.pendingItemDelivery = null;
         this.pendingApproach = null;
         this.pendingLeadOwner = null;
-        this.pendingWorkstationAction = new PendingWorkstationAction(blockPos.immutable(), onArrive, 260);
-        this.approachTargetBlock(blockPos);
+        this.pendingWorkstationAction = new PendingWorkstationAction(immutablePos, onArrive, 260);
+        this.approachTargetBlock(immutablePos);
     }
 
     public void schedulePendingLeadOwner(UUID ownerUuid, BlockPos destination) {
@@ -542,9 +585,11 @@ public final class MaidAIChatManager extends MaidAIChatData {
             }
 
             if (this.maid.distanceToSqr(recipient) <= GiveItemTool.DELIVERY_DISTANCE * GiveItemTool.DELIVERY_DISTANCE) {
-                GiveItemTool.deliverMatchingItems(
-                        this.maid, recipient, delivery.itemName, delivery.count, delivery.includeEquipped, delivery.banterMode
-                );
+                for (DeliveryItem item : delivery.items) {
+                    GiveItemTool.deliverMatchingItems(
+                            this.maid, recipient, item.itemName(), item.count(), delivery.includeEquipped, delivery.banterMode
+                    );
+                }
                 this.clearPendingMovement();
                 return;
             }
@@ -664,7 +709,7 @@ public final class MaidAIChatManager extends MaidAIChatData {
             }
         } else {
             lead.waitingForOwnerTicks = 0;
-            if (lead.remainingTicks % 15 == 0 || this.maid.getNavigation().isDone()) {
+            if (lead.remainingTicks % 15 == 0 || (this.maid.getNavigation().isDone() && lead.remainingTicks % 5 == 0)) {
                 this.advanceLeadStep(lead.destination);
             }
         }
@@ -809,11 +854,13 @@ public final class MaidAIChatManager extends MaidAIChatData {
         }
     }
 
+    public record DeliveryItem(String itemName, int count) {
+    }
+
     private static final class PendingItemDelivery {
         private final UUID recipientUuid;
         private final boolean recipientIsMaid;
-        private final String itemName;
-        private final int count;
+        private final List<DeliveryItem> items;
         private final boolean includeEquipped;
         private final boolean banterMode;
         private int remainingTicks;
@@ -821,16 +868,14 @@ public final class MaidAIChatManager extends MaidAIChatData {
         private PendingItemDelivery(
                 UUID recipientUuid,
                 boolean recipientIsMaid,
-                String itemName,
-                int count,
+                List<DeliveryItem> items,
                 boolean includeEquipped,
                 boolean banterMode,
                 int remainingTicks
         ) {
             this.recipientUuid = recipientUuid;
             this.recipientIsMaid = recipientIsMaid;
-            this.itemName = itemName;
-            this.count = count;
+            this.items = new ArrayList<>(items);
             this.includeEquipped = includeEquipped;
             this.banterMode = banterMode;
             this.remainingTicks = remainingTicks;

@@ -98,14 +98,14 @@ public class StringConstant {
             """;
 
     public static final String SELF_TALK_BANTER_OPEN_PROMPT = """
-            [Narrator: Nearby maid "${partner_name}" is ${distance} blocks away. Start brief, in-character banter (1-2 spoken sentences) directed at ${partner_name}. You may chat casually, offer/share a spare item, or make a small request if it fits the scene.]
+            [Narrator: Nearby maid "${partner_name}" is ${distance} blocks away. Start brief, in-character banter (1-2 spoken sentences) directed at ${partner_name}. You may chat casually, share a spare item, put away/equip gear, or make a small request. If you actually perform an in-game action (give an item, walk over, sit/stand, equip/unequip, store/fetch), invoke the matching tool first—never fake-narrate doing it in *asterisks* without calling the tool.]
             """;
 
     public static final String SELF_TALK_BANTER_REPLY_PROMPT = """
-            [Narrator: Nearby maid ${partner_name}${partner_actions} said: "${partner_message}". Reply briefly in character (1-2 spoken sentences). If they asked you to come over, sit/stand, or share an item, you may comply via tools or decline naturally in character.]
+            [Narrator: Nearby maid ${partner_name}${partner_actions} said: "${partner_message}". Reply briefly in character (1-2 spoken sentences). If they asked you to come over, sit/stand, put away/equip an item, stash/fetch from a container, or share an item, either actually call the matching tool(s) first or decline naturally—never pretend you did it in *asterisks* without calling the tool.]
             """;
 
     public static final String SELF_TALK_BANTER_CLOSING_PROMPT = """
-            [Narrator: Nearby maid ${partner_name}${partner_actions} replied: "${partner_message}". Give a brief closing remark (1-2 spoken sentences).]
+            [Narrator: Nearby maid ${partner_name}${partner_actions} replied: "${partner_message}". Give a brief closing remark (1-2 spoken sentences). If they accepted an item you offered or made a quick request you agree to, actually call the matching tool (e.g. give_item, approach_entity, switch_sit, equip_item, container_transfer) before replying—never narrate doing it without calling the tool.]
             """;
 }

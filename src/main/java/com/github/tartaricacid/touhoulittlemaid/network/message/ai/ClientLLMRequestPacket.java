@@ -21,11 +21,12 @@ import static com.github.tartaricacid.touhoulittlemaid.util.ResourceLocationUtil
  * 只传递站点 id 与请求体，不传递 URL、密钥或任何站点配置：
  * 客户端从自己本地的 sites 配置中解析该 id，因此密钥不会经过服务端与网络。
  *
- * @param requestId 用于匹配响应的关联 id
- * @param siteId    站点 id，由客户端在本机配置中解析
- * @param body      已序列化好的请求体，客户端按原样发送
+ * @param requestId        用于匹配响应的关联 id
+ * @param siteId           站点 id，由客户端在本机配置中解析
+ * @param body             已序列化好的请求体，客户端按原样发送
+ * @param allowTemperature 本次请求是否允许客户端按本地模型配置注入 temperature
  */
-public record ClientLLMRequestPacket(UUID requestId, String siteId, String body) implements CustomPacketPayload {
+public record ClientLLMRequestPacket(UUID requestId, String siteId, String body, boolean allowTemperature) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ClientLLMRequestPacket> TYPE =
             new CustomPacketPayload.Type<>(getResourceLocation("client_llm_request"));
 
@@ -49,7 +50,7 @@ public record ClientLLMRequestPacket(UUID requestId, String siteId, String body)
         @Override
         public ClientLLMRequestPacket decode(ByteBuf byteBuf) {
             FriendlyByteBuf buf = new FriendlyByteBuf(byteBuf);
-            return new ClientLLMRequestPacket(buf.readUUID(), buf.readUtf(), buf.readUtf(MAX_BODY_BYTES));
+            return new ClientLLMRequestPacket(buf.readUUID(), buf.readUtf(), buf.readUtf(MAX_BODY_BYTES), buf.readBoolean());
         }
 
         @Override
@@ -58,6 +59,7 @@ public record ClientLLMRequestPacket(UUID requestId, String siteId, String body)
             buf.writeUUID(message.requestId);
             buf.writeUtf(message.siteId);
             buf.writeUtf(message.body, MAX_BODY_BYTES);
+            buf.writeBoolean(message.allowTemperature);
         }
     };
 
@@ -69,7 +71,7 @@ public record ClientLLMRequestPacket(UUID requestId, String siteId, String body)
 
     @OnlyIn(Dist.CLIENT)
     private static void onHandle(ClientLLMRequestPacket message) {
-        ClientSideLLMExecutor.execute(message.requestId, message.siteId, message.body);
+        ClientSideLLMExecutor.execute(message.requestId, message.siteId, message.body, message.allowTemperature);
     }
 
     @Override
